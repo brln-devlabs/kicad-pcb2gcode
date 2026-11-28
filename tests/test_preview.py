@@ -140,3 +140,11 @@ def test_tiles_cover_the_view():
     assert set(tiles) <= set(more) and len(more) == len(set(more))
     assert all(t[0] >= 0 and t[1] >= 0 for t in more)  # never outside the image
     assert TILE == 256
+
+
+def test_pocket_image_is_listed_last(tmp_path):
+    out = str(tmp_path)
+    touch(os.path.join(out, "processed_back.svg"))
+    collect_run(out, "main")
+    touch(os.path.join(out, "preview", "pocket", "processed_pocket.svg"))
+    assert [label for label, _ in list_previews(out)] == ["Bottom side (B.Cu)", "Pocket in the spoilboard"]

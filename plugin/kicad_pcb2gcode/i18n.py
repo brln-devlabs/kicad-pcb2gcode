@@ -83,6 +83,15 @@ PROBLEMS = {
     "cutter_positive": ("Outline cutter diameter must be positive.", "Konturfräser-Durchmesser muss positiv sein."),
     "infeed_positive": ("Depth per pass must be positive.", "Zustellung pro Durchgang muss positiv sein."),
     "bridgesnum_range": ("Number of tabs must not be negative.", "Anzahl der Haltestege darf nicht negativ sein."),
+    "pocket_cutter_positive": ("End mill diameter must be positive.", "Fräserdurchmesser muss positiv sein."),
+    "pocket_zcut_negative": ("Depth must be below zero (Z0 is the surface of the spoilboard).",
+                             "Tiefe muss unter null liegen (Z0 ist die Oberfläche der Opferplatte)."),
+    "pocket_clearance_range": ("Clearance must not be negative.", "Spiel darf nicht negativ sein."),
+    "pocket_overlap_invalid": ("Overlap: a percentage below 100 (e.g. 40%) or a length below the end mill "
+                               "diameter (e.g. 1mm).",
+                               "Überlappung: Prozentwert unter 100 (z. B. 40%) oder eine Länge unter dem "
+                               "Fräserdurchmesser (z. B. 1mm)."),
+    "pocket_too_small": ("The end mill is wider than the pocket.", "Der Fräser ist breiter als die Tasche."),
     "bridges_invalid": ("Tabs need a positive width and a height between the cut depth and zero.",
                         "Haltestege brauchen eine positive Breite und eine Höhe zwischen Konturtiefe und null."),
 }

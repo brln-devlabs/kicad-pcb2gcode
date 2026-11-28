@@ -106,3 +106,11 @@ def test_copper_zone_clearances():
 """
     assert copper_zone_clearances(kicad10) == [("F.Cu", 1.0), ("B.Cu", 0.4), ("F.Cu", 0.3), ("B.Cu", 0.3)]
     assert copper_zone_clearances("(kicad_pcb (version 1))") == []
+
+
+def test_board_thickness():
+    from kicad_pcb2gcode.boardfile import board_thickness
+
+    assert board_thickness("(kicad_pcb\n\t(general\n\t\t(thickness 1.6)\n\t\t(legacy_teardrops no)\n\t)") == 1.6
+    assert board_thickness("(kicad_pcb (version 20211014) (general (thickness 0.8) (drawings 4)))") == 0.8
+    assert board_thickness(TWO_LAYER) is None

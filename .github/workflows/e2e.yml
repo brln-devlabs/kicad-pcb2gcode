@@ -43,8 +43,8 @@ jobs:
         run: |
           set -x
           python3 ../tests/e2e/make_dense.py
-          # flip frame: outline cut first, from the top
-          python3 -m kicad_pcb2gcode ../tests/e2e/rect.kicad_pcb --frame --sides both --lang en || true
+          # flip frame: outline cut first, from the top; pocket in the spoilboard
+          python3 -m kicad_pcb2gcode ../tests/e2e/rect.kicad_pcb --frame --pocket --sides both --lang en || true
           mkdir -p ../out/frame && cp -r ../tests/e2e/gcode/. ../out/frame/ && rm -rf ../tests/e2e/gcode
           rm -f ../tests/e2e/rect.pcb2gcode.json
           for board in rounded rect dense; do
@@ -94,5 +94,7 @@ jobs:
           print("frame", frame)
           if "rect_outline.ngc" not in frame or "cut-side=front" not in open("out/frame/millproject").read():
               print("  flip frame: outline missing or cut from the wrong side"); ok = False
+          if "rect_pocket.ngc" not in frame:
+              print("  flip frame: pocket in the spoilboard missing"); ok = False
           sys.exit(0 if ok else 1)
           PY

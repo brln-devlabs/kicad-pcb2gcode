@@ -64,6 +64,8 @@ Board öffnen, Toolbar-Button drücken, Einstellungen prüfen,
 * **Allgemein** – welche Kupferseiten gefräst werden (automatisch, oben,
   unten, beide), Bohren und Kontur an/aus, Ausgabeordner, Nullpunkt,
   Sicherheits- und Werkzeugwechselhöhe, Pfad zu pcb2gcode.
+* **Doppelseitig** – Wenderichtung, Wenderahmen und Tasche in der
+  Opferplatte, siehe unten.
 * **Isolation** – verfügbare Fräserdurchmesser (die Breite, die dein
   Werkzeug in der Frästiefe schneidet; einer oder mehrere), Tiefe,
   Vorschübe, Isolationsbreite, Überlappung (Prozent oder Länge),
@@ -123,6 +125,7 @@ mein-board/
     mein-board_outline.ngc    Kontur
     mein-board_mask_back.ngc  Lötstopp-Öffnungen Unterseite
     mein-board_mask_front.ngc Lötstopp-Öffnungen Oberseite
+    mein-board_pocket.ngc     Tasche in der Opferplatte (Wenderahmen, wenn gewählt)
     millproject               die verwendete pcb2gcode-Konfiguration
     millproject_mask          … und die des Lötstopp-Laufs
     millproject_npth          … und die des NPTH-Laufs (Löcher getrennt)
@@ -176,9 +179,10 @@ Unterseite in den negativen X-Bereich.
 
 ![Wenderahmen: Oberseite fräsen und bohren, Platine im Rahmen links/rechts wenden, Unterseite fräsen](docs/images/flip-frame-de.svg)
 
-Für doppelseitige Platinen ohne Passstifte: Einen Rahmen (oder eine
-ausgefräste Tasche) genau in der Größe der Platinenkontur auf der Maschine
-befestigen und X0/Y0 auf seine linke untere Ecke setzen. Mit **Im
+Für doppelseitige Platinen ohne Passstifte: Einen Rahmen genau in der Größe
+der Platinenkontur auf der Maschine befestigen und X0/Y0 auf seine linke
+untere Ecke setzen – oder das Plugin eine passende Tasche in die Opferplatte
+fräsen lassen (siehe unten). Mit **Im
 Wenderahmen fräsen** (Reiter
 **Doppelseitig**)
 
@@ -207,6 +211,54 @@ Bei nicht rechteckigen Platinen hat der Rahmen die Größe des umschließenden
 Rechtecks der Kontur. Die Ausrichtung folgt pcb2gcodes Koordinatenformeln, die
 `tests/test_placement.py` nachbildet; trotzdem zuerst an einem Reststück
 prüfen.
+
+#### Tasche in der Opferplatte
+
+Statt eines Rahmens kann das Plugin eine Tasche in die Opferplatte fräsen:
+**Tasche für die Platine in die Opferplatte fräsen** (Reiter
+**Doppelseitig**, nur zusammen mit **Im Wenderahmen fräsen**; Kommandozeile
+`--pocket`) schreibt `<board>_pocket.ngc`.
+
+* Die Tasche hat die Größe der Platinenkontur, ihre linke untere Ecke liegt
+  auf X0/Y0. Das **Spiel** (0,1 mm) kommt nur rechts und oben dazu: Die
+  Platine wird jedes Mal in die linke untere Ecke geschoben und liegt so vor
+  und nach dem Wenden genau auf dem Nullpunkt.
+* **Z0 dieser Datei ist die Oberfläche der Opferplatte**, nicht das Kupfer –
+  das steht auch im Kopf der Datei und im Ablauf. X0/Y0 bleibt für alle
+  Dateien gleich.
+* Geräumt wird von der Mitte nach außen, zuletzt im Gleichlauf an den Wänden
+  entlang, bei Bedarf in mehreren Zustellungen. **Ecken freistellen**
+  (Dogbones) fährt den Fräser schräg in jede Ecke, bis seine Schneide den
+  Eckpunkt erreicht – sonst bleiben runde Ecken mit dem Fräserradius stehen
+  und eine eckige Platine passt nicht hinein.
+* Eigene Werte für Fräser (Voreinstellung 3 mm), Tiefe (1 mm, weniger als die
+  Platinendicke, damit die Platine zum Wenden herausgeht), Zustellung,
+  Überlappung und Vorschübe. Die Vorschau zeigt die Tasche mit der Platine
+  darin.
+
+Der Ablauf mit Tasche:
+
+```
+1. board_outline.ngc  Kontur ausfräsen – vor der Tasche; X0/Y0 ab jetzt nicht mehr verändern
+2. Platine und Rohlingsrest abnehmen, Z0 auf die Opferplatte setzen
+3. board_pocket.ngc   Tasche fräsen
+4. Platine in die Tasche legen, in die linke untere Ecke schieben, Z0 auf das Kupfer
+5. board_front.ngc    Oberseite
+6. board_drill.ngc    Bohren
+7. Platine wenden, wieder in die linke untere Ecke schieben – Nullpunkt bleibt
+…
+```
+
+Ohne **Kontur ausfräsen** (Rohling schon in Endgröße) beginnt der Ablauf mit
+der Tasche.
+
+Die Kontur wird vor der Tasche an derselben Stelle gefräst und geht dabei so
+weit in die Opferplatte, wie ihre Schnitttiefe die Platinendicke übersteigt –
+genau dort, wo später die Wände der Tasche sind. Mit den Voreinstellungen
+(−2,5 mm bei 1,6 mm Platine) sind das 0,9 mm; von einer 1 mm tiefen Tasche
+bliebe kaum Wand. Das Protokoll weist darauf hin (mit der Dicke aus dem
+Board). Abhilfe: die Kontur nur knapp durch die Platine fräsen (z. B. −1,8 mm)
+oder die Tasche tiefer machen.
 
 ### Lötstopp
 
@@ -255,6 +307,7 @@ Dieselbe Verarbeitung läuft ohne KiCad auf einem gespeicherten Board:
 ```
 cd kicad-pcb2gcode/plugin
 python -m kicad_pcb2gcode pfad/zum/board.kicad_pcb [--sides back] [--no-outline] [--gui]
+python -m kicad_pcb2gcode pfad/zum/board.kicad_pcb --pocket   # Wenderahmen mit Tasche in der Opferplatte
 ```
 
 `python -m kicad_pcb2gcode --help` zeigt alle Optionen.
@@ -304,8 +357,8 @@ python scripts/flip_frame_svg.py   # Wenderahmen-Skizze neu zeichnen
 
 Der Code liegt in `plugin/kicad_pcb2gcode/`: `settings` (Modell und JSON),
 `millproject` (pcb2gcode-Konfiguration), `export` (kicad-cli-Befehle),
-`job` (Ablauf), `kicad_bridge` (IPC-API), `gui` (wxPython-Fenster),
-`vector` (Vorschau-Pfade, vorbereitet für schnelles Neuzeichnen).
+`job` (Ablauf), `pocket` (Tasche in der Opferplatte), `kicad_bridge` (IPC-API),
+`gui` (wxPython-Fenster), `vector` (Vorschau-Pfade, vorbereitet für schnelles Neuzeichnen).
 
 ## Lizenz
 

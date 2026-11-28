@@ -97,6 +97,34 @@ PAGES: List[Tuple[Tuple[str, str], List[Row]]] = [
                    "Ein Rahmen genau in der Größe der Platinenkontur ist auf der Maschine befestigt, seine linke "
                    "untere Ecke ist X0/Y0. Der zugeschnittene Rohling wird oben gefräst, gebohrt, im Rahmen "
                    "gewendet und unten gefräst. Die Kontur wird zuerst gefräst, bevor die Platine in den Rahmen kommt.")),
+        Heading(("Pocket in the spoilboard (instead of a frame)", "Tasche in der Opferplatte (statt Rahmen)")),
+        Field("pocket", "enabled", ("Mill a pocket for the board into the spoilboard",
+                                    "Tasche für die Platine in die Opferplatte fräsen"), "bool",
+              tip=("Flip frame only. Writes <board>_pocket.ngc: a pocket of the board's size, lower-left corner "
+                   "at X0/Y0, milled with Z0 on the surface of the spoilboard. It takes the place of the frame.",
+                   "Nur im Wenderahmen. Schreibt <board>_pocket.ngc: eine Tasche in Platinengröße, linke untere "
+                   "Ecke auf X0/Y0, gefräst mit Z0 auf der Oberfläche der Opferplatte. Sie ersetzt den Rahmen.")),
+        Field("pocket", "clearance", ("Clearance", "Spiel"), "float", "mm",
+              tip=("Added on the right and at the top. The board is pushed into the lower-left corner, so it "
+                   "sits on X0/Y0 either way round.",
+                   "Kommt rechts und oben dazu. Die Platine wird in die linke untere Ecke geschoben und liegt so "
+                   "in beiden Lagen auf X0/Y0.")),
+        Field("pocket", "zcut", ("Depth", "Tiefe"), "float", "mm",
+              tip=("Negative, from the surface of the spoilboard. Less than the board thickness, so the board "
+                   "can be taken out.",
+                   "Negativ, ab Oberfläche der Opferplatte. Weniger als die Platinendicke, damit sich die Platine "
+                   "herausnehmen lässt.")),
+        Field("pocket", "corner_relief", ("Corner reliefs (dog-bones)", "Ecken freistellen (Dogbones)"), "bool",
+              tip=("An end mill leaves round corners. The reliefs let square board corners reach the corner.",
+                   "Ein Fräser hinterlässt runde Ecken. Die Freistellungen lassen eckige Platinen bis in die Ecke.")),
+        Field("pocket", "cutter_diameter", ("End mill diameter", "Fräserdurchmesser"), "float", "mm"),
+        Field("pocket", "infeed", ("Depth per pass", "Zustellung pro Durchgang"), "float", "mm"),
+        Field("pocket", "overlap", ("Overlap", "Überlappung"), "text", "",
+              tip=("Percent of the end mill diameter (40%) or a length (1mm).",
+                   "Prozent des Fräserdurchmessers (40%) oder eine Länge (1mm).")),
+        Field("pocket", "feed", ("Feed rate", "Vorschub"), "float", "mm/min"),
+        Field("pocket", "vertfeed", ("Plunge rate", "Eintauchvorschub"), "float", "mm/min"),
+        Field("pocket", "speed", ("Spindle speed", "Spindeldrehzahl"), "float", "1/min"),
     ]),
     (("Isolation", "Isolation"), [
         Heading(("Tool", "Werkzeug")),

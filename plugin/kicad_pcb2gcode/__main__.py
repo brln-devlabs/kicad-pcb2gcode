@@ -34,6 +34,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                    help="PTH and NPTH in one drill file, in two, or only one kind")
     p.add_argument("--frame", action="store_true",
                    help="flip frame: corner at X0/Y0, drill from the top, outline cut first")
+    p.add_argument("--pocket", action="store_true",
+                   help="flip frame with a pocket milled into the spoilboard instead of a frame (implies --frame)")
     p.add_argument("--flip", choices=("leftright", "topbottom"), help="axis the board is turned over about")
     p.add_argument("--outer-layers-only", action="store_true",
                    help="mill F.Cu/B.Cu even if inner copper layers carry copper")
@@ -56,7 +58,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         general["export_drill"] = False
     if args.no_outline:
         general["export_outline"] = False
-    if args.frame:
+    if args.frame or args.pocket:
         general["frame_mode"] = True
     if args.flip:
         general["flip_axis"] = args.flip
@@ -76,6 +78,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         overrides["machine"] = {"skip_first_pause": True}
     if args.holes:
         overrides["drill"] = {"holes": args.holes}
+    if args.pocket:
+        overrides["pocket"] = {"enabled": True}
 
     from .app import main_standalone
 

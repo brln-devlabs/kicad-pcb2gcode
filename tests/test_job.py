@@ -595,3 +595,103 @@ def test_add_start_move_details(tmp_path):
     assert add_start_move(str(other), -5)  # no G90 before the first move: in front of it
     assert other.read_text().splitlines()[:3] == ["G53 G0 Z-5 (kicad-pcb2gcode start: up in machine coordinates)",
                                                   "G0 X0 Y0 (to the origin)", "G00 Z10"]
+
+
+def frame_order(result):
+    steps = open(os.path.join(result.output_dir, "STEPS.txt")).read().splitlines()
+    return [line.split(".", 1)[1].strip() for line in steps if line.strip()[:2].rstrip(".").isdigit()]
+
+
+def test_flip_frame_with_pocket_in_the_spoilboard(board):
+    s = Settings()
+    s.general.frame_mode = True
+    s.general.sides = "both"
+    s.pocket.enabled = True
+    log = []
+    result = run_job(request(board, s), log.append)
+    names = sorted(os.path.basename(f) for f in result.files)
+    assert "my_board_pocket.ngc" in names
+    order = frame_order(result)
+    assert order[0].startswith("my_board_outline.ngc  (cut the outline, top side up - before the pocket")
+    assert order[1].startswith("Take off the board") and "Z0 on the surface of the spoilboard" in order[1]
+    assert order[2] == "my_board_pocket.ngc  (mill the pocket into the spoilboard, 10.10 x 10.10 mm, 1 mm deep)"
+    assert order[3].startswith("Put the board (10.00 x 10.00 mm) into the pocket, top side up, pushed into "
+                               "the lower-left corner")
+    assert order[4].startswith("my_board_front.ngc") and order[5].startswith("my_board_drill.ngc")
+    assert order[6].startswith("Turn the board over left/right") and "push it into the lower-left corner again" in order[6]
+    assert order[7].startswith("my_board_back.ngc")
+    assert order[8].startswith("Apply and cure the solder mask, put the board back into the pocket (bottom up)")
+    assert len(order) == 12
+    assert any("Pocket in the spoilboard: 10.10 x 10.10 mm, 1 mm deep" in line for line in log)
+    text = open(os.path.join(result.output_dir, "my_board_pocket.ngc")).read()
+    assert "SURFACE OF THE SPOILBOARD" in text
+    code = [line.split("(")[0].strip() for line in text.splitlines()]
+    assert code[code.index("G90") + 1:code.index("G90") + 3] == ["G53 G0 Z-60", "G0 X0 Y0"]  # start move added
+    from kicad_pcb2gcode.preview import list_previews
+    assert "Pocket in the spoilboard" in [label for label, _ in list_previews(result.output_dir)]
+
+
+def test_pocket_only_in_the_flip_frame(board):
+    s = Settings()
+    s.pocket.enabled = True
+    result = run_job(request(board, s), lambda line: None)
+    assert not any("pocket" in os.path.basename(f) for f in result.files)
+
+
+def test_pocket_for_a_blank_of_the_final_size(board):
+    s = Settings()
+    s.general.frame_mode = True
+    s.general.export_outline = False
+    s.mask.enabled = False
+    s.pocket.enabled = True
+    result = run_job(request(board, s), lambda line: None)
+    order = frame_order(result)
+    assert order[0].startswith("my_board_pocket.ngc  (mill the pocket into the spoilboard")
+    assert "Z0 on the surface of the spoilboard, X0/Y0 = lower-left corner of the pocket" in order[0]
+    assert order[1].startswith("Put the blank (10.00 x 10.00 mm) into the pocket")
+    assert order[2].startswith("my_board_drill.ngc") and order[4].startswith("my_board_back.ngc")
+
+
+def test_pocket_follows_extension_and_pause_settings(board):
+    s = Settings()
+    s.general.frame_mode = True
+    s.pocket.enabled = True
+    s.general.file_extension = "nc"
+    s.machine.skip_first_pause = True
+    result = run_job(request(board, s), lambda line: None)
+    path = os.path.join(result.output_dir, "my_board_pocket.nc")
+    assert path in result.files
+    code = [line.split("(")[0].strip() for line in open(path)]
+    assert "M0" not in code
+    assert "my_board_pocket.nc  (mill the pocket" in open(os.path.join(result.output_dir, "STEPS.txt")).read()
+
+
+def test_invalid_pocket_settings_stop_before_pcb2gcode(board):
+    s = Settings()
+    s.general.frame_mode = True
+    s.pocket.enabled = True
+    s.pocket.cutter_diameter = 0
+    with pytest.raises(JobError) as err:
+        run_job(request(board, s), lambda line: None)
+    assert "Pocket: End mill diameter must be positive." in str(err.value)
+    assert not os.path.isfile(os.path.join(os.path.dirname(board), "gcode", "millproject"))
+
+
+def test_pocket_hints(board):
+    with open(board, "w") as fh:
+        fh.write("(kicad_pcb (general (thickness 1.6) (legacy_teardrops no)))")
+    s = Settings()
+    s.general.frame_mode = True
+    s.pocket.enabled = True
+    log = []
+    run_job(request(board, s), log.append)  # outline 2.5 mm deep: 0.9 mm into the spoilboard
+    hint = [line for line in log if "goes 0.9 mm into the spoilboard" in line]
+    assert hint and "only 0.1 mm of wall remain" in hint[0] and "cut depth -1.8 mm" in hint[0]
+    s.outline.zcut = -1.8
+    log = []
+    run_job(request(board, s), log.append)
+    assert not any("of wall remain" in line for line in log)
+    s.pocket.zcut = -1.6
+    log = []
+    run_job(request(board, s), log.append)
+    assert any("as deep as the board (1.6 mm) or deeper" in line for line in log)

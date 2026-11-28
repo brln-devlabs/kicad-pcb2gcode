@@ -13,6 +13,7 @@ from typing import List, Optional, Tuple
 _INNER = re.compile(r'\(\s*\d+\s+"?(In(\d+)\.Cu)"?\s')
 # KiCad writes "(via blind ..." for blind and buried vias, "(via micro ..." for microvias.
 _SPECIAL_VIA = re.compile(r"\(via\s+(blind|buried|micro)\b")
+_THICKNESS = re.compile(r"\(general\s*\(thickness\s+([-+\d.eE]+)\s*\)")
 _AUX_ORIGIN = re.compile(r"\(aux_axis_origin\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s*\)")
 
 
@@ -41,6 +42,18 @@ def inner_copper_layers(text: str) -> List[str]:
 def special_via_kinds(text: str) -> List[str]:
     """Sorted kinds of non-through vias used on the board ("blind", "micro")."""
     return sorted({m.group(1) for m in _SPECIAL_VIA.finditer(text)})
+
+
+def board_thickness(text: str) -> Optional[float]:
+    """Board thickness in mm from the general section, None if not found."""
+    m = _THICKNESS.search(text)
+    if not m:
+        return None
+    try:
+        value = float(m.group(1))
+    except ValueError:
+        return None
+    return value if value > 0 else None
 
 
 def drill_origin(text: str) -> Optional[Tuple[float, float]]:

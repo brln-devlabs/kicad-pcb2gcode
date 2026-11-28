@@ -51,8 +51,9 @@ class GeneralSettings:
     # Double-sided boards: the board is turned over about its own centre line,
     # left/right (around the vertical axis) or top/bottom.
     flip_axis: str = "leftright"
-    # Flip frame: a pocket of exactly the outline size is fixed on the machine
-    # and the pre-cut blank is turned over inside it. Holes are drilled from
+    # Flip frame: a frame (or a pocket in the spoilboard, see PocketSettings)
+    # of exactly the outline size is on the machine and the cut-out board is
+    # turned over inside it. Holes are drilled from
     # the top before turning, the outline is cut first.
     frame_mode: bool = False
     zsafe: float = 5.0
@@ -150,7 +151,24 @@ class MaskSettings:
     milling_overlap: str = "50%"
 
 
-SECTIONS = ("general", "machine", "isolation", "drill", "outline", "mask")
+@dataclass
+class PocketSettings:
+    """A pocket of the board's size milled into the spoilboard, used as the
+    flip frame (flip frame mode only). Z0 of this file is the spoilboard."""
+
+    enabled: bool = False
+    clearance: float = 0.1  # added on the right and at the top; the board is pushed to X0/Y0
+    zcut: float = -1.0  # from the surface of the spoilboard
+    corner_relief: bool = True  # dog-bones, so square board corners reach the pocket's corners
+    cutter_diameter: float = 3.0
+    infeed: float = 1.0
+    overlap: str = "40%"  # percent of the cutter diameter, or a length like "1mm"
+    feed: float = 1000.0
+    vertfeed: float = 200.0
+    speed: float = 24000.0
+
+
+SECTIONS = ("general", "machine", "isolation", "drill", "outline", "mask", "pocket")
 
 
 @dataclass
@@ -162,6 +180,7 @@ class Settings:
     drill: DrillSettings = field(default_factory=DrillSettings)
     outline: OutlineSettings = field(default_factory=OutlineSettings)
     mask: MaskSettings = field(default_factory=MaskSettings)
+    pocket: PocketSettings = field(default_factory=PocketSettings)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -215,6 +234,7 @@ class Settings:
         i.milling_overlap = i.milling_overlap.strip()
         self.mask.mill_diameters = self.mask.mill_diameters.strip()
         self.mask.milling_overlap = self.mask.milling_overlap.strip()
+        self.pocket.overlap = self.pocket.overlap.strip()
 
 
 def _coerce(value: Any, current: Any) -> Any:

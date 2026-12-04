@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw docs/images/flip-frame-{en,de}.svg, the flip-frame sketch in the README."""
+"""Draw docs/images/flip-frame-{en,de}.svg, the double-sided machining sketch in the README."""
 
 from __future__ import annotations
 
@@ -10,28 +10,32 @@ OUT = os.path.join(ROOT, "docs", "images")
 
 TEXT = {
     "en": {
-        "step1": "1  Top side + drilling",
+        "step1": "1  Top side, outline",
         "step2": "2  Turn over left/right",
         "step3": "3  Bottom side",
-        "frame": "frame = board size",
+        "blank": "blank, larger than the board",
+        "frame": "frame or pocket = board size",
         "origin": "X0/Y0",
         "axis": "centre line",
-        "files1": "board_front.ngc, board_drill.ngc",
-        "files2": "origin stays",
+        "files1": "board_front.ngc, board_outline.ngc",
+        "files2": ("into the frame or pocket", "X0/Y0 may be set anew"),
         "files3": "board_back.ngc",
+        "holes": "Holes: before the outline - with solder mask milling, last of all",
         "top": "top (F.Cu)",
         "bottom": "bottom (B.Cu)",
     },
     "de": {
-        "step1": "1  Oberseite + Bohren",
+        "step1": "1  Oberseite, Kontur",
         "step2": "2  Links/rechts wenden",
         "step3": "3  Unterseite",
-        "frame": "Rahmen = Platinengröße",
+        "blank": "Rohling, größer als die Platine",
+        "frame": "Rahmen oder Tasche = Platinengröße",
         "origin": "X0/Y0",
         "axis": "Mittelachse",
-        "files1": "board_front.ngc, board_drill.ngc",
-        "files2": "Nullpunkt bleibt",
+        "files1": "board_front.ngc, board_outline.ngc",
+        "files2": ("in Rahmen oder Tasche", "X0/Y0 darf neu gesetzt werden"),
         "files3": "board_back.ngc",
+        "holes": "Bohren: vor der Kontur - mit Lötstopp-Fräsen ganz am Ende",
         "top": "Oberseite (F.Cu)",
         "bottom": "Unterseite (B.Cu)",
     },
@@ -41,16 +45,21 @@ FRAME_W, FRAME_H = 200, 150
 
 
 def panel(x: float, y: float, flipped: bool, t: dict, label: str) -> str:
-    """Machine bed with frame, board, traces, holes and an orientation mark."""
+    """Board with traces, holes and an orientation mark: on the top side still
+    in the larger blank (dashed: the outline cut), on the bottom side in the
+    frame or pocket."""
     bx, by = x + 20, y + 20
     copper = "#c87533" if not flipped else "#b06a2c"
     board = "#2f6b3a" if not flipped else "#24552d"
+    if flipped:  # frame or pocket
+        surround = '<rect x="{}" y="{}" width="{}" height="{}" rx="4" fill="#d9d4cc" stroke="#8a8378" stroke-width="2"/>'
+        edge = 'stroke="#1d3d22" stroke-width="1.5"'
+    else:  # rest of the blank
+        surround = '<rect x="{}" y="{}" width="{}" height="{}" fill="#3f7a4a" stroke="#1d3d22" stroke-width="1.5"/>'
+        edge = 'stroke="#f4f1ea" stroke-width="2" stroke-dasharray="7 4"'
     parts = [
-        # frame
-        '<rect x="{}" y="{}" width="{}" height="{}" rx="4" fill="#d9d4cc" stroke="#8a8378" stroke-width="2"/>'.format(
-            x, y, FRAME_W + 40, FRAME_H + 40),
-        '<rect x="{}" y="{}" width="{}" height="{}" fill="{}" stroke="#1d3d22" stroke-width="1.5"/>'.format(
-            bx, by, FRAME_W, FRAME_H, board),
+        surround.format(x, y, FRAME_W + 40, FRAME_H + 40),
+        '<rect x="{}" y="{}" width="{}" height="{}" fill="{}" {}/>'.format(bx, by, FRAME_W, FRAME_H, board, edge),
     ]
     # traces and pads, mirrored left/right on the bottom side
     def fx(px: float) -> float:
@@ -88,7 +97,7 @@ def panel(x: float, y: float, flipped: bool, t: dict, label: str) -> str:
 
 def svg(lang: str) -> str:
     t = TEXT[lang]
-    width, height = 820, 350
+    width, height = 820, 380
     left_x, right_x, top_y = 20, 560, 50
     mid = (left_x + FRAME_W + 40 + right_x) / 2
     body = [
@@ -96,9 +105,9 @@ def svg(lang: str) -> str:
         panel(left_x, top_y, False, t, t["step1"]),
         panel(right_x, top_y, True, t, t["step3"]),
         # centre line of the left board
-        '<line x1="{0}" y1="{1}" x2="{0}" y2="{2}" stroke="#0969da" stroke-width="1.5" stroke-dasharray="6 4"/>'.format(
+        '<line x1="{0}" y1="{1}" x2="{0}" y2="{2}" stroke="#8cc4ff" stroke-width="1.5" stroke-dasharray="6 4"/>'.format(
             left_x + 20 + FRAME_W / 2, top_y + 2, top_y + FRAME_H + 38),
-        '<text x="{}" y="{}" font-size="11" fill="#0969da">{}</text>'.format(
+        '<text x="{}" y="{}" font-size="11" fill="#8cc4ff">{}</text>'.format(
             left_x + 20 + FRAME_W / 2 + 5, top_y + 14, t["axis"]),
         # turn-over arrow
         '<path d="M {} {} C {} {}, {} {}, {} {}" fill="none" stroke="#0969da" stroke-width="3" marker-end="url(#arrow)"/>'.format(
@@ -106,14 +115,20 @@ def svg(lang: str) -> str:
         '<text x="{}" y="{}" text-anchor="middle" font-size="15" font-weight="bold" fill="#24292f">{}</text>'.format(
             mid, top_y + 20, t["step2"]),
         '<text x="{}" y="{}" text-anchor="middle" font-size="12" fill="#57606a">{}</text>'.format(
-            mid, top_y + 140, t["files2"]),
+            mid, top_y + 140, t["files2"][0]),
+        '<text x="{}" y="{}" text-anchor="middle" font-size="12" fill="#57606a">{}</text>'.format(
+            mid, top_y + 158, t["files2"][1]),
         # file names under the panels
         '<text x="{}" y="{}" text-anchor="middle" font-size="12" fill="#57606a" font-family="DejaVu Sans Mono, monospace">{}</text>'.format(
             left_x + (FRAME_W + 40) / 2, top_y + FRAME_H + 82, t["files1"]),
         '<text x="{}" y="{}" text-anchor="middle" font-size="12" fill="#57606a" font-family="DejaVu Sans Mono, monospace">{}</text>'.format(
             right_x + (FRAME_W + 40) / 2, top_y + FRAME_H + 82, t["files3"]),
         '<text x="{}" y="{}" text-anchor="middle" font-size="11" fill="#57606a">{}</text>'.format(
+            left_x + (FRAME_W + 40) / 2, top_y + FRAME_H + 102, t["blank"]),
+        '<text x="{}" y="{}" text-anchor="middle" font-size="11" fill="#57606a">{}</text>'.format(
             right_x + (FRAME_W + 40) / 2, top_y + FRAME_H + 102, t["frame"]),
+        '<text x="{}" y="{}" text-anchor="middle" font-size="12" fill="#24292f">{}</text>'.format(
+            width / 2, top_y + FRAME_H + 136, t["holes"]),
     ]
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" '

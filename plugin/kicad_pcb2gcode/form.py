@@ -84,26 +84,31 @@ PAGES: List[Tuple[Tuple[str, str], List[Row]]] = [
         Field("general", "zchange", ("Tool change height", "Werkzeugwechselhöhe"), "float", "mm"),
     ]),
     (("Double-sided", "Doppelseitig"), [
+        Field("general", "double_sided", ("Double-sided machining", "Doppelseitige Bearbeitung"), "bool",
+              tip=("Top side, holes and outline are milled from the top on a blank larger than the board, with "
+                   "the board's lower-left corner at X0/Y0. The cut-out board is then turned over into a frame of "
+                   "exactly its size or into the pocket below - their lower-left corner is X0/Y0, which may be "
+                   "set anew - and milled on the bottom. Without 'Cut board outline' (blank already of final "
+                   "size) the blank goes into the frame or pocket right away.",
+                   "Oberseite, Bohrungen und Kontur werden von oben in einem Rohling gefräst, der größer als die "
+                   "Platine ist; die linke untere Platinenecke liegt auf X0/Y0. Danach kommt die ausgeschnittene "
+                   "Platine gewendet in einen Rahmen genau in ihrer Größe oder in die Tasche unten - deren linke "
+                   "untere Ecke ist X0/Y0, das neu gesetzt werden darf - und wird unten gefräst. Ohne 'Kontur "
+                   "ausfräsen' (Rohling schon in Endgröße) kommt der Rohling gleich in Rahmen oder Tasche.")),
         Heading(("Turning the board over", "Platine wenden")),
         Field("general", "flip_axis", ("Direction", "Richtung"), "choice", choices=(
             ("leftright", ("Left/right (about the vertical centre line)", "Links/rechts (um die senkrechte Mittelachse)")),
             ("topbottom", ("Top/bottom (about the horizontal centre line)", "Oben/unten (um die waagerechte Mittelachse)")),
         )),
-        Heading(("Flip frame", "Wenderahmen")),
-        Field("general", "frame_mode", ("Mill in a flip frame", "Im Wenderahmen fräsen"), "bool",
-              tip=("A frame with exactly the size of the board outline is fixed on the machine, its lower-left "
-                   "corner is X0/Y0. The pre-cut blank is milled on top, drilled, turned over inside the frame "
-                   "and milled on the bottom. The outline is cut first, before the board goes into the frame.",
-                   "Ein Rahmen genau in der Größe der Platinenkontur ist auf der Maschine befestigt, seine linke "
-                   "untere Ecke ist X0/Y0. Der zugeschnittene Rohling wird oben gefräst, gebohrt, im Rahmen "
-                   "gewendet und unten gefräst. Die Kontur wird zuerst gefräst, bevor die Platine in den Rahmen kommt.")),
-        Heading(("Pocket in the spoilboard (instead of a frame)", "Tasche in der Opferplatte (statt Rahmen)")),
+        Heading(("Pocket in the spoilboard", "Tasche in der Opferplatte")),
         Field("pocket", "enabled", ("Mill a pocket for the board into the spoilboard",
                                     "Tasche für die Platine in die Opferplatte fräsen"), "bool",
-              tip=("Flip frame only. Writes <board>_pocket.ngc: a pocket of the board's size, lower-left corner "
-                   "at X0/Y0, milled with Z0 on the surface of the spoilboard. It takes the place of the frame.",
-                   "Nur im Wenderahmen. Schreibt <board>_pocket.ngc: eine Tasche in Platinengröße, linke untere "
-                   "Ecke auf X0/Y0, gefräst mit Z0 auf der Oberfläche der Opferplatte. Sie ersetzt den Rahmen.")),
+              tip=("Double-sided machining only. Writes <board>_pocket.ngc: a pocket of the board's size, milled "
+                   "after the outline with Z0 on the surface of the spoilboard; its lower-left corner is X0/Y0 "
+                   "(may be set anew). It takes the place of the frame.",
+                   "Nur bei doppelseitiger Bearbeitung. Schreibt <board>_pocket.ngc: eine Tasche in Platinengröße, "
+                   "gefräst nach der Kontur mit Z0 auf der Oberfläche der Opferplatte; ihre linke untere Ecke ist "
+                   "X0/Y0 (darf neu gesetzt werden). Sie ersetzt den Rahmen.")),
         Field("pocket", "clearance", ("Clearance", "Spiel"), "float", "mm",
               tip=("Added on the right and at the top. The board is pushed into the lower-left corner, so it "
                    "sits on X0/Y0 either way round.",

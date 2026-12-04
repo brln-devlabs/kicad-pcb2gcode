@@ -109,12 +109,12 @@ def disabled_keys(settings: Settings) -> set:
     keys = set()
     if not settings.isolation.voronoi:
         keys.add(("isolation", "preserve_thermal_reliefs"))
-    frame = settings.general.frame_mode
-    if frame:
+    double = settings.general.double_sided
+    if double:
         keys |= {("general", "zero_start"), ("drill", "drill_side"), ("outline", "cut_side")}
     else:
         keys.add(("pocket", "enabled"))
-    if not (frame and settings.pocket.enabled):
+    if not (double and settings.pocket.enabled):
         keys |= {("pocket", f.name) for _, rows in PAGES for f in rows
                  if isinstance(f, Field) and f.section == "pocket" and f.name != "enabled"}
     if not settings.machine.start_at_origin:
@@ -213,24 +213,26 @@ def render(lang: str) -> None:
 
     shots.append(("solder-mask", titles.index("Solder mask"), Settings(), ready))
 
-    frame = Settings()
-    frame.general.frame_mode = True
-    frame.general.sides = "both"
-    frame.pocket.enabled = True
-    frame.outline.zcut = -1.8  # only just through the board: the pocket keeps its walls
+    double = Settings()
+    double.general.double_sided = True
+    double.general.sides = "both"
+    double.pocket.enabled = True
+    double.outline.zcut = -1.8  # only just through the board: the pocket keeps its walls
     box = Box(100.0, -80.0, 140.0, -50.0)
     files = ["sensor-board_front.ngc", "sensor-board_drill.ngc", "sensor-board_back.ngc",
              "sensor-board_mask_back.ngc", "sensor-board_mask_front.ngc", "sensor-board_outline.ngc",
              "sensor-board_pocket.ngc"]
     log = [tr("Board outline: {:.3f} x {:.3f} mm", "Platinenkontur: {:.3f} x {:.3f} mm").format(box.width, box.height),
-           tr("Flip frame: the outline is cut first, from the top, before the board goes into the frame.",
-              "Wenderahmen: Die Kontur wird zuerst von oben gefräst, bevor die Platine in den Rahmen kommt."),
+           tr("Double-sided: the outline is cut from the top, out of the blank, before the board is turned "
+              "over into the pocket.",
+              "Doppelseitig: Die Kontur wird von oben aus dem Rohling gefräst, bevor die Platine gewendet in "
+              "die Tasche kommt."),
            tr("Pocket in the spoilboard: 40.10 x 30.10 mm, 1 mm deep - Z0 of this file is the surface of the "
               "spoilboard.",
               "Tasche in der Opferplatte: 40.10 x 30.10 mm, 1 mm tief - Z0 dieser Datei ist die Oberfläche der "
               "Opferplatte."), ""]
-    log += frame_steps(files, Inputs(board_box=box, cut_side="front"), "leftright", frame.pocket)
-    shots.append(("double-sided", titles.index("Double-sided"), frame, log))
+    log += frame_steps(files, Inputs(board_box=box, cut_side="front"), "leftright", double.pocket)
+    shots.append(("double-sided", titles.index("Double-sided"), double, log))
 
     os.makedirs(OUT, exist_ok=True)
     for name, index, settings, log_lines in shots:

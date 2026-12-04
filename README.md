@@ -64,8 +64,8 @@ Open a board, press the toolbar button, check the settings, press
 * **General** – which copper sides to mill (automatic, top, bottom, both),
   drilling and outline on/off, output folder, origin, safe and tool-change
   heights, path to pcb2gcode.
-* **Double-sided** – direction of turning over, flip frame and pocket in the
-  spoilboard, see below.
+* **Double-sided** – double-sided machining, direction of turning over and
+  pocket in the spoilboard, see below.
 * **Isolation** – available mill diameters (the width your tool cuts at the
   milling depth, one or several), depth, feeds, isolation width, overlap
   (percent or length), Voronoi mode – the same fields as in pcb2gcodeGUI.
@@ -119,7 +119,7 @@ my-board/
     my-board_outline.ngc    board outline
     my-board_mask_back.ngc  solder mask openings, bottom side
     my-board_mask_front.ngc solder mask openings, top side
-    my-board_pocket.ngc     pocket in the spoilboard (flip frame, if chosen)
+    my-board_pocket.ngc     pocket in the spoilboard (double-sided, if chosen)
     millproject             the exact pcb2gcode configuration used
     millproject_mask        … and the one of the solder-mask run
     millproject_npth        … and of the NPTH run (holes separately)
@@ -165,35 +165,47 @@ top/bottom, tab **Double-sided** – so it covers the same rectangle as the
 top. pcb2gcode's built-in `zero-start` is not used for this: it adds a margin
 of one cutter diameter and mirrors the bottom into negative X.
 
-#### Flip frame
+#### Double-sided machining
 
-![Flip frame: mill the top and drill, turn the board over left/right in the frame, mill the bottom](docs/images/flip-frame-en.svg)
+![Double-sided machining: mill the top side and cut the outline out of the blank, turn the board over left/right into the frame or pocket, mill the bottom](docs/images/flip-frame-en.svg)
 
-For double-sided boards without alignment pins: fix a frame with exactly the
-size of the board outline on the machine and set X0/Y0 to its lower-left
-corner – or let the plugin mill a matching pocket into the spoilboard (see
-below). With
-**Mill in a flip frame** (tab **Double-sided**) the plugin
+For double-sided boards without alignment pins. With **Double-sided
+machining** (at the top of the tab **Double-sided**; command line
+`--double-sided`) the plugin
 
-* drills all holes from the top, before turning over,
-* cuts the outline first, from the top, out of a larger blank – before the
-  board goes into the frame (untick **Cut board outline** if the blank
-  already has its final size),
+* mills the top side, the holes and the outline from the top, on a blank
+  larger than the board, with the board's lower-left corner at X0/Y0. The
+  outline is cut in the same setup as the top side, so the board's edges
+  match the top copper exactly;
+* then has the cut-out board turned over into a frame of exactly its size or
+  into a pocket it mills into the spoilboard (see below). Their lower-left
+  corner is X0/Y0 – it may be set anew, the board's edges carry the
+  alignment. The bottom side is mirrored about the board's centre line and
+  fits the board pushed into that corner;
+* with **Mill solder mask openings** puts the solder mask last, on both
+  sides, and drills the holes at the very end, after the mask, so no lacquer
+  runs into them;
 * writes the order of work to the log and to `gcode/STEPS.txt`
   (`ABLAUF.txt` in German):
 
 ```
-1. board_outline.ngc  cut the outline – before the flip frame
-2. put the board into the frame, top side up
-3. board_front.ngc   top side
-4. board_drill.ngc   drill
-5. turn the board over left/right in the frame – keep the origin
-6. board_back.ngc    bottom side
-7. apply and cure the solder mask, board back into the frame (bottom up)
-8. board_mask_back.ngc
-9. turn the board over – keep the origin
-10. board_mask_front.ngc
+   blank larger than the board on the machine, X0/Y0 = lower-left corner of the board
+1. board_front.ngc       top side
+2. board_outline.ngc     cut the outline, top side up
+3. take off the board and the rest of the blank; from now on X0/Y0 = lower-left corner of the frame
+4. turn the board over left/right, into the frame, bottom side up; Z0 on the copper
+5. board_back.ngc        bottom side
+6. apply and cure the solder mask, board back into the frame (bottom side up)
+7. board_mask_back.ngc   solder mask bottom
+8. turn the board over – keep the origin
+9. board_mask_front.ngc  solder mask top
+10. board_drill.ngc      drill – after the solder mask
 ```
+
+Without solder mask openings the holes are drilled right after the top side,
+before the outline (`board_front`, `board_drill`, `board_outline`, …). Untick
+**Cut board outline** if the blank already has its final size: it then goes
+into the frame (or pocket) right away and is milled on top there.
 
 <img src="docs/images/dialog-double-sided-en.png" width="60%" alt="Double-sided tab with the order of work in the log">
 
@@ -205,16 +217,17 @@ rectangle. The alignment follows pcb2gcode's coordinate formulas, which
 
 Instead of a frame the plugin can mill a pocket into the spoilboard:
 **Mill a pocket for the board into the spoilboard** (tab **Double-sided**,
-together with **Mill in a flip frame** only; command line `--pocket`) writes
-`<board>_pocket.ngc`.
+together with **Double-sided machining** only; command line `--pocket`)
+writes `<board>_pocket.ngc`.
 
 * The pocket has the size of the board outline, its lower-left corner is
-  X0/Y0. The **clearance** (0.1 mm) is added on the right and at the top
-  only: the board is pushed into the lower-left corner every time, so it
-  sits exactly on the origin before and after turning over.
+  X0/Y0. It is milled after the outline, once the board and the rest of the
+  blank are off the machine; X0/Y0 may be set anew for it. The
+  **clearance** (0.1 mm) is added on the right and at the top only: the
+  board is pushed into the lower-left corner every time it goes in, so it
+  sits exactly on the origin whichever way round it lies.
 * **Z0 of this file is the surface of the spoilboard**, not the copper – the
-  file header and the order of work say so too. X0/Y0 is the same for all
-  files.
+  file header and the order of work say so too.
 * The pocket is cleared from the middle outward, the walls last, climb
   milled, in several passes if needed. **Corner reliefs** (dog-bones) move
   the end mill diagonally into each corner until its edge reaches the corner
@@ -227,34 +240,35 @@ together with **Mill in a flip frame** only; command line `--pocket`) writes
 The order of work with a pocket:
 
 ```
-1. board_outline.ngc  cut the outline – before the pocket; keep X0/Y0 from now on
-2. take off the board and the rest of the blank, Z0 on the spoilboard
-3. board_pocket.ngc   mill the pocket
-4. board into the pocket, pushed into the lower-left corner, Z0 on the copper
-5. board_front.ngc    top side
-6. board_drill.ngc    drill
-7. turn the board over, push it into the lower-left corner again – keep the origin
+1. board_front.ngc       top side
+2. board_outline.ngc     cut the outline, top side up
+3. take off the board and the rest of the blank, Z0 on the spoilboard; X0/Y0 may be set anew
+4. board_pocket.ngc      mill the pocket
+5. turn the board over, into the pocket, pushed into the lower-left corner; Z0 on the copper
+6. board_back.ngc        bottom side
 …
 ```
 
 Without **Cut board outline** (blank already at its final size) the order
 starts with the pocket.
 
-The outline is cut at the same place before the pocket and goes as far into
-the spoilboard as its cut depth exceeds the board thickness – right where
-the pocket's walls will be. With the defaults (−2.5 mm on a 1.6 mm board)
-that is 0.9 mm; a 1 mm deep pocket would keep hardly any wall. The log points
-this out (with the thickness from the board). Remedy: cut the outline only
-just through the board (e.g. −1.8 mm) or make the pocket deeper.
+The outline goes as far into the spoilboard as its cut depth exceeds the
+board thickness. With the defaults (−2.5 mm on a 1.6 mm board) that is
+0.9 mm. If the pocket is milled at the same place (X0/Y0 kept), that groove
+is right where its walls will be, and a 1 mm deep pocket keeps hardly any
+wall. The log points this out (with the thickness from the board). Remedy:
+set X0/Y0 for the pocket anew, beside the groove, cut the outline only just
+through the board (e.g. −1.8 mm) or make the pocket deeper.
 
 ### Solder mask
 
 With **Mill solder mask openings** (default) the plugin also exports `F.Mask`
 and `B.Mask` and runs pcb2gcode a second time with `invert-gerbers`: instead
 of milling around the shapes it mills inside them – for a mask layer those are
-exactly the openings over the pads. The workflow: mill copper and holes, apply
-and cure a UV solder mask, put the board back on the machine and mill the
-`*_mask_*.ngc` files to free the pads.
+exactly the openings over the pads. The workflow: mill the copper, apply and
+cure a UV solder mask, put the board back on the machine, mill the
+`*_mask_*.ngc` files to free the pads and drill the holes last, so no lacquer
+runs into them.
 
 <img src="docs/images/dialog-solder-mask-en.png" width="60%" alt="Solder mask tab">
 
@@ -262,8 +276,8 @@ The run has its own tool, depth and feeds (tab **Solder mask**); origin, flip
 axis and G-code dialect are the same as for the copper. The defaults (0.1 mm
 tool, 0.03 mm deep, cleared 2 mm inward from each edge) are only a starting
 point – the depth must go through the lacquer but not through the copper, so
-try it on a scrap piece. In the flip frame the order of work includes the
-mask steps.
+try it on a scrap piece. With double-sided machining the order of work
+includes the mask steps.
 
 ### Boards with more than two copper layers
 
@@ -292,7 +306,7 @@ The same pipeline runs without KiCad on a saved board:
 ```
 cd kicad-pcb2gcode/plugin
 python -m kicad_pcb2gcode path/to/board.kicad_pcb [--sides back] [--no-outline] [--gui]
-python -m kicad_pcb2gcode path/to/board.kicad_pcb --pocket   # flip frame with a pocket in the spoilboard
+python -m kicad_pcb2gcode path/to/board.kicad_pcb --pocket   # double-sided machining with a pocket in the spoilboard
 ```
 
 `python -m kicad_pcb2gcode --help` lists all options.
@@ -335,7 +349,7 @@ python -m pytest            # unit tests and an end-to-end run with fake tools
 python scripts/install.py --link   # symlink the working copy into KiCad
 python scripts/package.py          # build the release zip
 python scripts/render_previews.py  # redraw the dialog previews (needs Chrome and Pillow)
-python scripts/flip_frame_svg.py   # redraw the flip-frame sketch
+python scripts/flip_frame_svg.py   # redraw the double-sided sketch
 ```
 
 The code lives in `plugin/kicad_pcb2gcode/`: `settings` (model and JSON),

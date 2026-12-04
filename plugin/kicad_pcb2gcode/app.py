@@ -108,7 +108,7 @@ def drill_origin_hint(settings: Settings) -> str:
     text = tr("Note: the drill/place file origin is not set (it is at 0/0).",
               "Hinweis: Der Bohr-/Platzierungsursprung ist nicht gesetzt (liegt bei 0/0).")
     g = settings.general
-    if g.use_aux_origin and not (g.zero_start or g.frame_mode):
+    if g.use_aux_origin and not (g.zero_start or g.double_sided):
         text += " " + tr("Coordinates are measured from the sheet corner.",
                          "Koordinaten beziehen sich auf die Blattecke.")
     return text

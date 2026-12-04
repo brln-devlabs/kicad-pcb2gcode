@@ -32,10 +32,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--ext", choices=("ngc", "nc", "gcode", "tap", "cnc", "txt"), help="G-code file extension")
     p.add_argument("--holes", choices=("merged", "separate", "pth", "npth"),
                    help="PTH and NPTH in one drill file, in two, or only one kind")
-    p.add_argument("--frame", action="store_true",
-                   help="flip frame: corner at X0/Y0, drill from the top, outline cut first")
+    p.add_argument("--double-sided", "--frame", dest="double_sided", action="store_true",
+                   help="double-sided machining: corner at X0/Y0; top side, holes and outline from the top, "
+                        "then the board is turned over into a frame or pocket for the bottom side")
     p.add_argument("--pocket", action="store_true",
-                   help="flip frame with a pocket milled into the spoilboard instead of a frame (implies --frame)")
+                   help="double-sided machining with a pocket milled into the spoilboard instead of a frame "
+                        "(implies --double-sided)")
     p.add_argument("--flip", choices=("leftright", "topbottom"), help="axis the board is turned over about")
     p.add_argument("--outer-layers-only", action="store_true",
                    help="mill F.Cu/B.Cu even if inner copper layers carry copper")
@@ -58,8 +60,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         general["export_drill"] = False
     if args.no_outline:
         general["export_outline"] = False
-    if args.frame or args.pocket:
-        general["frame_mode"] = True
+    if args.double_sided or args.pocket:
+        general["double_sided"] = True
     if args.flip:
         general["flip_axis"] = args.flip
     if args.outer_layers_only:

@@ -32,8 +32,8 @@ class Inputs:
     board_box: Optional[Box] = None
     # Mill inside the shapes instead of around them (solder mask openings).
     invert: bool = False
-    # Side the outline is cut from when the job decides it (flip frame: the
-    # side facing up after the last other step); None follows the settings.
+    # Side the outline is cut from when the job decides it (double-sided
+    # machining: from the top, before turning over); None follows the settings.
     cut_side: Optional[str] = None
 
     @property
@@ -85,8 +85,8 @@ def validate(settings: Settings, inputs: Inputs) -> List[str]:
         problems.append("zchange_positive")
     if settings.machine.tolerance < 0:
         problems.append("tolerance_range")
-    if g.frame_mode and inputs.board_box is None:
-        problems.append("frame_needs_outline")
+    if g.double_sided and inputs.board_box is None:
+        problems.append("double_sided_needs_outline")
     if inputs.mills:
         if iso.zwork >= 0:
             problems.append("zwork_negative")
@@ -152,7 +152,7 @@ def placement_options(settings: Settings, box: Optional[Box]) -> List[Tuple[str,
     re-implements those formulas to check the alignment.)
     """
     g = settings.general
-    if not (g.zero_start or g.frame_mode):  # the flip frame needs the corner at X0/Y0
+    if not (g.zero_start or g.double_sided):  # double-sided machining needs the corner at X0/Y0
         return []
     if box is None:
         return [("zero-start", True)]
@@ -232,8 +232,8 @@ def build_options(settings: Settings, inputs: Inputs, basename: str) -> List[Tup
         add("zdrill", d.zdrill)
         add("drill-feed", d.drill_feed)
         add("drill-speed", d.drill_speed)
-        # In the flip frame all holes are drilled from the top, before turning over.
-        drill_side = "front" if g.frame_mode else d.drill_side
+        # Double-sided machining drills all holes from the top, before turning over.
+        drill_side = "front" if g.double_sided else d.drill_side
         if drill_side != "auto":
             add("drill-side", drill_side)
         sizes = parse_diameter_list(d.drills_available)

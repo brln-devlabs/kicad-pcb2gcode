@@ -1,8 +1,9 @@
-"""Pocket in the spoilboard for the flip frame.
+"""Pocket in the spoilboard for double-sided machining.
 
 Instead of a frame fixed on the machine, a pocket of the board's size is
-milled into the spoilboard. Its lower-left corner is X0/Y0; the board is
-pushed into that corner, top side up and, after turning over, bottom side up.
+milled into the spoilboard. Its lower-left corner is X0/Y0 (it may be set
+anew after the outline was cut from the blank); the board is pushed into that
+corner every time it goes in, bottom side up after turning over.
 The clearance is added on the right and at the top only, so the pushed board
 sits exactly on the origin whichever way round it lies.
 
@@ -13,7 +14,7 @@ each corner until its edge touches the corner point.
 The G-code is written here, not by pcb2gcode: pcb2gcode mills around or
 inside copper shapes, in one depth, not a stepped pocket. Coordinates are
 those of the G-code files - the board outline covers [0, width] x [0, height]
-(the flip frame puts its corner on X0/Y0) - and Z0 is the surface of the
+(double-sided machining puts its corner on X0/Y0) - and Z0 is the surface of the
 spoilboard.
 """
 
@@ -154,11 +155,11 @@ def render_gcode(settings: Settings, board_width: float, board_height: float) ->
     path = tool_path(rect, p.cutter_diameter, stepover(settings), p.corner_relief)
     passes = depths(p.zcut, p.infeed)
     out = [
-        "( kicad-pcb2gcode {}: pocket in the spoilboard for the flip frame )".format(__version__),
+        "( kicad-pcb2gcode {}: pocket in the spoilboard for double-sided machining )".format(__version__),
         "( Pocket {} x {} mm, {} mm deep, lower-left corner at X0 Y0 )".format(
             fmt(rect.width), fmt(rect.height), fmt(abs(p.zcut))),
         "( Board {} x {} mm: push it into the lower-left corner )".format(fmt(board_width), fmt(board_height)),
-        "( Z0 = SURFACE OF THE SPOILBOARD, not the copper. Keep X0 Y0. )",
+        "( Z0 = SURFACE OF THE SPOILBOARD, not the copper. X0 Y0 = lower-left corner of the pocket. )",
         "( End mill {} mm, {} pass(es){} )".format(
             fmt(p.cutter_diameter), len(passes), ", corner reliefs" if p.corner_relief else ""),
         "",

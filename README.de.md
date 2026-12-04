@@ -65,8 +65,8 @@ Board öffnen, Toolbar-Button drücken, Einstellungen prüfen,
 * **Allgemein** – welche Kupferseiten gefräst werden (automatisch, oben,
   unten, beide), Bohren und Kontur an/aus, Ausgabeordner, Nullpunkt,
   Sicherheits- und Werkzeugwechselhöhe, Pfad zu pcb2gcode.
-* **Doppelseitig** – Wenderichtung, Wenderahmen und Tasche in der
-  Opferplatte, siehe unten.
+* **Doppelseitig** – doppelseitige Bearbeitung, Wenderichtung und Tasche in
+  der Opferplatte, siehe unten.
 * **Isolation** – verfügbare Fräserdurchmesser (die Breite, die dein
   Werkzeug in der Frästiefe schneidet; einer oder mehrere), Tiefe,
   Vorschübe, Isolationsbreite, Überlappung (Prozent oder Länge),
@@ -126,7 +126,7 @@ mein-board/
     mein-board_outline.ngc    Kontur
     mein-board_mask_back.ngc  Lötstopp-Öffnungen Unterseite
     mein-board_mask_front.ngc Lötstopp-Öffnungen Oberseite
-    mein-board_pocket.ngc     Tasche in der Opferplatte (Wenderahmen, wenn gewählt)
+    mein-board_pocket.ngc     Tasche in der Opferplatte (doppelseitig, wenn gewählt)
     millproject               die verwendete pcb2gcode-Konfiguration
     millproject_mask          … und die des Lötstopp-Laufs
     millproject_npth          … und die des NPTH-Laufs (Löcher getrennt)
@@ -176,35 +176,47 @@ wie die Oberseite. pcb2gcodes eingebautes `zero-start` wird dafür nicht
 verwendet: Es lässt einen Rand von einem Fräserdurchmesser und spiegelt die
 Unterseite in den negativen X-Bereich.
 
-#### Wenderahmen
+#### Doppelseitige Bearbeitung
 
-![Wenderahmen: Oberseite fräsen und bohren, Platine im Rahmen links/rechts wenden, Unterseite fräsen](docs/images/flip-frame-de.svg)
+![Doppelseitige Bearbeitung: Oberseite fräsen und Kontur aus dem Rohling fräsen, Platine links/rechts gewendet in Rahmen oder Tasche legen, Unterseite fräsen](docs/images/flip-frame-de.svg)
 
-Für doppelseitige Platinen ohne Passstifte: Einen Rahmen genau in der Größe
-der Platinenkontur auf der Maschine befestigen und X0/Y0 auf seine linke
-untere Ecke setzen – oder das Plugin eine passende Tasche in die Opferplatte
-fräsen lassen (siehe unten). Mit **Im
-Wenderahmen fräsen** (Reiter
-**Doppelseitig**)
+Für doppelseitige Platinen ohne Passstifte. Mit **Doppelseitige
+Bearbeitung** (oben im Reiter **Doppelseitig**; Kommandozeile
+`--double-sided`)
 
-* werden alle Löcher von oben gebohrt, vor dem Wenden,
-* wird die Kontur zuerst von oben aus einem größeren Rohling gefräst – bevor
-  die Platine in den Rahmen kommt (Häkchen **Kontur ausfräsen** weg, wenn der
-  Rohling schon seine Endgröße hat),
+* werden Oberseite, Bohrungen und Kontur von oben in einem Rohling gefräst,
+  der größer als die Platine ist; die linke untere Platinenecke liegt auf
+  X0/Y0. Die Kontur entsteht in derselben Aufspannung wie die Oberseite, die
+  Platinenkanten passen also genau zum Kupfer oben;
+* kommt die ausgeschnittene Platine danach gewendet in einen Rahmen genau in
+  ihrer Größe oder in eine Tasche, die das Plugin in die Opferplatte fräst
+  (siehe unten). Deren linke untere Ecke ist X0/Y0 – der Nullpunkt darf neu
+  gesetzt werden, die Ausrichtung übernehmen die Platinenkanten. Die
+  Unterseite wird um die Mittelachse der Platine gespiegelt und passt zur
+  Platine in dieser Ecke;
+* kommt mit **Lötstopp-Öffnungen fräsen** der Lötstopp ganz zum Schluss, auf
+  beiden Seiten, und gebohrt wird erst ganz am Ende, nach dem Lötstopp –
+  so läuft kein Lack in die Löcher;
 * steht der Ablauf im Protokoll und in `gcode/ABLAUF.txt`:
 
 ```
-1. board_outline.ngc  Kontur ausfräsen – vor dem Wenderahmen
-2. Platine in den Rahmen legen, Oberseite oben
-3. board_front.ngc   Oberseite
-4. board_drill.ngc   Bohren
-5. Platine im Rahmen links/rechts wenden – Nullpunkt bleibt
-6. board_back.ngc    Unterseite
-7. Lötstopplack auftragen und aushärten, Platine zurück in den Rahmen (Unterseite oben)
-8. board_mask_back.ngc
-9. Platine wenden – Nullpunkt bleibt
-10. board_mask_front.ngc
+   Rohling, größer als die Platine, auf der Maschine, X0/Y0 = linke untere Platinenecke
+1. board_front.ngc       Oberseite
+2. board_outline.ngc     Kontur ausfräsen, Oberseite oben
+3. Platine und Rohlingsrest abnehmen; ab jetzt X0/Y0 = linke untere Rahmenecke
+4. Platine links/rechts wenden, in den Rahmen, Unterseite oben; Z0 auf das Kupfer
+5. board_back.ngc        Unterseite
+6. Lötstopplack auftragen und aushärten, Platine wieder in den Rahmen (Unterseite oben)
+7. board_mask_back.ngc   Lötstopp Unterseite
+8. Platine wenden – Nullpunkt bleibt
+9. board_mask_front.ngc  Lötstopp Oberseite
+10. board_drill.ngc      bohren – nach dem Lötstopp
 ```
+
+Ohne Lötstopp-Öffnungen wird gleich nach der Oberseite gebohrt, vor der
+Kontur (`board_front`, `board_drill`, `board_outline`, …). Hat der Rohling
+schon seine Endgröße, das Häkchen **Kontur ausfräsen** wegnehmen: Er kommt
+dann gleich in den Rahmen (oder die Tasche) und wird dort oben gefräst.
 
 <img src="docs/images/dialog-double-sided-de.png" width="60%" alt="Reiter Doppelseitig mit dem Ablauf im Protokoll">
 
@@ -217,16 +229,17 @@ prüfen.
 
 Statt eines Rahmens kann das Plugin eine Tasche in die Opferplatte fräsen:
 **Tasche für die Platine in die Opferplatte fräsen** (Reiter
-**Doppelseitig**, nur zusammen mit **Im Wenderahmen fräsen**; Kommandozeile
-`--pocket`) schreibt `<board>_pocket.ngc`.
+**Doppelseitig**, nur zusammen mit **Doppelseitige Bearbeitung**;
+Kommandozeile `--pocket`) schreibt `<board>_pocket.ngc`.
 
 * Die Tasche hat die Größe der Platinenkontur, ihre linke untere Ecke liegt
-  auf X0/Y0. Das **Spiel** (0,1 mm) kommt nur rechts und oben dazu: Die
-  Platine wird jedes Mal in die linke untere Ecke geschoben und liegt so vor
-  und nach dem Wenden genau auf dem Nullpunkt.
+  auf X0/Y0. Sie wird nach der Kontur gefräst, wenn Platine und
+  Rohlingsrest von der Maschine sind; X0/Y0 darf dafür neu gesetzt werden.
+  Das **Spiel** (0,1 mm) kommt nur rechts und oben dazu: Die Platine wird
+  jedes Mal in die linke untere Ecke geschoben und liegt so in jeder Lage
+  genau auf dem Nullpunkt.
 * **Z0 dieser Datei ist die Oberfläche der Opferplatte**, nicht das Kupfer –
-  das steht auch im Kopf der Datei und im Ablauf. X0/Y0 bleibt für alle
-  Dateien gleich.
+  das steht auch im Kopf der Datei und im Ablauf.
 * Geräumt wird von der Mitte nach außen, zuletzt im Gleichlauf an den Wänden
   entlang, bei Bedarf in mehreren Zustellungen. **Ecken freistellen**
   (Dogbones) fährt den Fräser schräg in jede Ecke, bis seine Schneide den
@@ -240,26 +253,26 @@ Statt eines Rahmens kann das Plugin eine Tasche in die Opferplatte fräsen:
 Der Ablauf mit Tasche:
 
 ```
-1. board_outline.ngc  Kontur ausfräsen – vor der Tasche; X0/Y0 ab jetzt nicht mehr verändern
-2. Platine und Rohlingsrest abnehmen, Z0 auf die Opferplatte setzen
-3. board_pocket.ngc   Tasche fräsen
-4. Platine in die Tasche legen, in die linke untere Ecke schieben, Z0 auf das Kupfer
-5. board_front.ngc    Oberseite
-6. board_drill.ngc    Bohren
-7. Platine wenden, wieder in die linke untere Ecke schieben – Nullpunkt bleibt
+1. board_front.ngc       Oberseite
+2. board_outline.ngc     Kontur ausfräsen, Oberseite oben
+3. Platine und Rohlingsrest abnehmen, Z0 auf die Opferplatte; X0/Y0 darf neu gesetzt werden
+4. board_pocket.ngc      Tasche fräsen
+5. Platine wenden, in die Tasche, in die linke untere Ecke schieben; Z0 auf das Kupfer
+6. board_back.ngc        Unterseite
 …
 ```
 
 Ohne **Kontur ausfräsen** (Rohling schon in Endgröße) beginnt der Ablauf mit
 der Tasche.
 
-Die Kontur wird vor der Tasche an derselben Stelle gefräst und geht dabei so
-weit in die Opferplatte, wie ihre Schnitttiefe die Platinendicke übersteigt –
-genau dort, wo später die Wände der Tasche sind. Mit den Voreinstellungen
-(−2,5 mm bei 1,6 mm Platine) sind das 0,9 mm; von einer 1 mm tiefen Tasche
-bliebe kaum Wand. Das Protokoll weist darauf hin (mit der Dicke aus dem
-Board). Abhilfe: die Kontur nur knapp durch die Platine fräsen (z. B. −1,8 mm)
-oder die Tasche tiefer machen.
+Die Kontur geht so weit in die Opferplatte, wie ihre Schnitttiefe die
+Platinendicke übersteigt. Mit den Voreinstellungen (−2,5 mm bei 1,6 mm
+Platine) sind das 0,9 mm. Wird die Tasche an derselben Stelle gefräst (X0/Y0
+beibehalten), liegt diese Nut genau dort, wo ihre Wände entstehen, und von
+einer 1 mm tiefen Tasche bliebe kaum Wand. Das Protokoll weist darauf hin
+(mit der Dicke aus dem Board). Abhilfe: X0/Y0 für die Tasche neu setzen,
+neben der Nut, die Kontur nur knapp durch die Platine fräsen (z. B.
+−1,8 mm) oder die Tasche tiefer machen.
 
 ### Lötstopp
 
@@ -267,9 +280,9 @@ Mit **Lötstopp-Öffnungen fräsen** (Voreinstellung) exportiert das Plugin auch
 `F.Mask` und `B.Mask` und startet pcb2gcode ein zweites Mal mit
 `invert-gerbers`: Statt um die Formen herum wird innerhalb der Formen gefräst –
 bei einer Lötstopp-Lage sind das genau die Öffnungen über den Pads. Der Ablauf:
-Kupfer und Bohrungen fräsen, UV-Lötstopplack auftragen und aushärten, Platine
-wieder einspannen und die `*_mask_*.ngc`-Dateien fräsen, um die Pads
-freizulegen.
+Kupfer fräsen, UV-Lötstopplack auftragen und aushärten, Platine wieder
+einspannen, die `*_mask_*.ngc`-Dateien fräsen, um die Pads freizulegen, und
+zuletzt bohren – so läuft kein Lack in die Löcher.
 
 <img src="docs/images/dialog-solder-mask-de.png" width="60%" alt="Reiter Lötstopp">
 
@@ -277,8 +290,8 @@ Der Lauf hat eigenes Werkzeug, eigene Tiefe und eigene Vorschübe (Reiter
 **Lötstopp**); Nullpunkt, Spiegelachse und G-Code-Dialekt sind dieselben wie
 beim Kupfer. Die Voreinstellungen (0,1-mm-Werkzeug, 0,03 mm tief, 2 mm vom Rand
 nach innen ausgeräumt) sind nur ein Startpunkt – die Tiefe muss durch den Lack,
-aber nicht durchs Kupfer gehen, also an einem Reststück ausprobieren. Im
-Wenderahmen enthält der Ablauf auch die Lötstopp-Schritte.
+aber nicht durchs Kupfer gehen, also an einem Reststück ausprobieren. Bei
+doppelseitiger Bearbeitung enthält der Ablauf auch die Lötstopp-Schritte.
 
 ### Boards mit mehr als zwei Kupferlagen
 
@@ -308,7 +321,7 @@ Dieselbe Verarbeitung läuft ohne KiCad auf einem gespeicherten Board:
 ```
 cd kicad-pcb2gcode/plugin
 python -m kicad_pcb2gcode pfad/zum/board.kicad_pcb [--sides back] [--no-outline] [--gui]
-python -m kicad_pcb2gcode pfad/zum/board.kicad_pcb --pocket   # Wenderahmen mit Tasche in der Opferplatte
+python -m kicad_pcb2gcode pfad/zum/board.kicad_pcb --pocket   # doppelseitig, mit Tasche in der Opferplatte
 ```
 
 `python -m kicad_pcb2gcode --help` zeigt alle Optionen.
@@ -353,7 +366,7 @@ python -m pytest            # Unit-Tests und ein kompletter Lauf mit Test-Double
 python scripts/install.py --link   # Arbeitskopie per Symlink in KiCad einbinden
 python scripts/package.py          # Release-Zip bauen
 python scripts/render_previews.py  # Dialog-Vorschauen neu zeichnen (braucht Chrome und Pillow)
-python scripts/flip_frame_svg.py   # Wenderahmen-Skizze neu zeichnen
+python scripts/flip_frame_svg.py   # Skizze der doppelseitigen Bearbeitung neu zeichnen
 ```
 
 Der Code liegt in `plugin/kicad_pcb2gcode/`: `settings` (Modell und JSON),

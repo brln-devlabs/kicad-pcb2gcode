@@ -7,7 +7,8 @@ and, when a clearance could not be kept, the problem spots
 pcb2gcode run would overwrite the images of the previous one. After every run
 the plugin moves them to ``<output>/preview/<run>/`` and the window lists them
 from there. The pocket in the spoilboard (double-sided) is drawn by the plugin
-itself into ``preview/pocket/processed_pocket.svg``.
+itself into ``preview/pocket/processed_pocket.svg``, the copies of a tiled
+board into ``preview/tiles/processed_tiles.svg``.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from typing import List, Tuple
 from .i18n import tr
 
 PREVIEW_DIR = "preview"
-RUNS = ("main", "npth", "mask", "pocket")
+RUNS = ("main", "npth", "mask", "pocket", "tiles")
 
 _LAYER_LABELS = {
     "front": ("Top side (F.Cu)", "Oberseite (F.Cu)"),
@@ -30,12 +31,14 @@ _LAYER_LABELS = {
     "drill": ("Drill", "Bohren"),
     "milldrill": ("Mill holes", "Löcher fräsen"),
     "pocket": ("Pocket in the spoilboard", "Tasche in der Opferplatte"),
+    "tiles": ("Tiling (copies on the blank)", "Kacheln (Kopien auf dem Rohling)"),
 }
 _RUN_PREFIX = {
     "main": ("", ""),
     "npth": ("NPTH: ", "NPTH: "),
     "mask": ("Solder mask: ", "Lötstopp: "),
     "pocket": ("", ""),
+    "tiles": ("", ""),
 }
 _MASK_LABELS = {
     "front": ("Solder mask top", "Lötstopp Oberseite"),
@@ -44,7 +47,7 @@ _MASK_LABELS = {
 
 # processed_front.svg, processed_front_final.svg, processed_front_final_1.svg,
 # contentions_back.svg, original_drill.svg ...
-_NAME = re.compile(r"^(processed|contentions|original)_(front|back|outline|drill|milldrill|pocket)(_final)?(?:_(\d+))?\.svg$")
+_NAME = re.compile(r"^(processed|contentions|original)_(front|back|outline|drill|milldrill|pocket|tiles)(_final)?(?:_(\d+))?\.svg$")
 
 
 def preview_root(output_dir: str) -> str:
@@ -89,7 +92,7 @@ def _choose(files: List[str]) -> List[Tuple[str, str, str]]:
     return [(kind, layer, path) for (kind, layer), (_, path) in best.items()]
 
 
-_ORDER = ["front", "back", "drill", "milldrill", "outline", "pocket"]
+_ORDER = ["front", "back", "drill", "milldrill", "outline", "pocket", "tiles"]
 
 
 def list_previews(output_dir: str) -> List[Tuple[str, str]]:

@@ -843,8 +843,12 @@ class Pcb2GcodeDialog(wx.Dialog):
         # Double-sided machining fixes these: corner at X0/Y0, drilling and
         # outline from the top.
         double = bool(self.controls[("general", "double_sided")][1].GetValue())
-        for key in (("general", "zero_start"), ("drill", "drill_side"), ("outline", "cut_side")):
+        for key in (("drill", "drill_side"), ("outline", "cut_side")):
             self.controls[key][1].Enable(not double)
+        # Tiling puts the corner of the first copy on X0/Y0, too.
+        tiled = self._tile_count() > 1
+        self.controls[("general", "zero_start")][1].Enable(not (double or tiled))
+        self.controls[("tiles", "gap")][1].Enable(tiled)
         # The pocket in the spoilboard holds the turned-over board.
         self.controls[("pocket", "enabled")][1].Enable(double)
         pocket = double and bool(self.controls[("pocket", "enabled")][1].GetValue())
@@ -857,6 +861,15 @@ class Pcb2GcodeDialog(wx.Dialog):
         for (section, name), (_, ctrl) in self.controls.items():
             if section == "mask" and name != "enabled":
                 ctrl.Enable(mask)
+
+    def _tile_count(self) -> int:
+        count = 1
+        for name in ("columns", "rows"):
+            try:
+                count *= max(int(round(parse_number(self.controls[("tiles", name)][1].GetValue()))), 1)
+            except ValueError:
+                pass
+        return count
 
     # -- actions ----------------------------------------------------------
 

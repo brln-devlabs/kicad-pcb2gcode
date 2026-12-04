@@ -169,7 +169,30 @@ class PocketSettings:
     speed: float = 24000.0
 
 
-SECTIONS = ("general", "machine", "isolation", "drill", "outline", "mask", "pocket")
+@dataclass
+class TileSettings:
+    """Several copies of the board on one blank, in columns (X) and rows (Y).
+
+    The plugin repeats the milling of each file for every copy, shifted by the
+    board size plus the gap. Double-sided machining tiles only what is milled
+    on the blank (top side, outline, and the holes when they are drilled
+    before the outline); everything after the boards are cut out is milled
+    board by board. Without double-sided machining every file is tiled."""
+
+    columns: int = 1  # side by side, in X
+    rows: int = 1  # one above the other, in Y
+    gap: float = 5.0  # between neighbouring boards, edge to edge (mm)
+
+    @property
+    def count(self) -> int:
+        return max(self.columns, 1) * max(self.rows, 1)
+
+    @property
+    def enabled(self) -> bool:
+        return self.count > 1
+
+
+SECTIONS = ("general", "machine", "isolation", "drill", "outline", "mask", "pocket", "tiles")
 
 
 @dataclass
@@ -182,6 +205,7 @@ class Settings:
     outline: OutlineSettings = field(default_factory=OutlineSettings)
     mask: MaskSettings = field(default_factory=MaskSettings)
     pocket: PocketSettings = field(default_factory=PocketSettings)
+    tiles: TileSettings = field(default_factory=TileSettings)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)

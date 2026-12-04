@@ -27,9 +27,10 @@ sys.path.insert(0, os.path.join(ROOT, "plugin"))
 from kicad_pcb2gcode import __version__, i18n  # noqa: E402
 from kicad_pcb2gcode.form import PAGES, Field, Heading, format_number, label_text  # noqa: E402
 from kicad_pcb2gcode.gerber import Box  # noqa: E402
-from kicad_pcb2gcode.job import _job_name, frame_steps, numbered_name, work_order  # noqa: E402
+from kicad_pcb2gcode.job import _job_name, frame_steps, numbered_name, tiled_jobs, work_order  # noqa: E402
 from kicad_pcb2gcode.millproject import Inputs  # noqa: E402
 from kicad_pcb2gcode.settings import Settings  # noqa: E402
+from kicad_pcb2gcode.tiling import Layout  # noqa: E402
 
 OUT = os.path.join(ROOT, "docs", "images")
 BOARD = "/home/user/projects/sensor-board/sensor-board.kicad_pcb"
@@ -111,9 +112,13 @@ def disabled_keys(settings: Settings) -> set:
         keys.add(("isolation", "preserve_thermal_reliefs"))
     double = settings.general.double_sided
     if double:
-        keys |= {("general", "zero_start"), ("drill", "drill_side"), ("outline", "cut_side")}
+        keys |= {("drill", "drill_side"), ("outline", "cut_side")}
     else:
         keys.add(("pocket", "enabled"))
+    if double or settings.tiles.enabled:
+        keys.add(("general", "zero_start"))
+    if not settings.tiles.enabled:
+        keys.add(("tiles", "gap"))
     if not (double and settings.pocket.enabled):
         keys |= {("pocket", f.name) for _, rows in PAGES for f in rows
                  if isinstance(f, Field) and f.section == "pocket" and f.name != "enabled"}
@@ -173,6 +178,8 @@ def chrome() -> str:
         path = shutil.which(name)
         if path:
             return path
+    if os.path.isfile("/opt/pw-browsers/chromium"):  # Playwright's Chromium
+        return "/opt/pw-browsers/chromium"
     sys.exit("Google Chrome or Chromium is needed to render the previews.")
 
 
@@ -235,6 +242,26 @@ def render(lang: str) -> None:
               "Opferplatte."), ""]
     log += frame_steps(files, Inputs(board_box=box, cut_side="front"), "leftright", double.pocket)
     shots.append(("double-sided", titles.index("Double-sided"), double, log))
+
+    tiles = Settings()
+    tiles.general.double_sided = True
+    tiles.general.sides = "both"
+    tiles.tiles.columns, tiles.tiles.rows = 3, 2
+    files = ["sensor-board_front.ngc", "sensor-board_drill.ngc", "sensor-board_back.ngc",
+             "sensor-board_mask_back.ngc", "sensor-board_mask_front.ngc", "sensor-board_outline.ngc"]
+    order = work_order(files, tiles, Inputs(board_box=box))
+    files = sorted(numbered_name(f, order.index(_job_name(f)) + 1) for f in files)
+    layout = Layout(3, 2, box.width, box.height, tiles.tiles.gap)
+    tiled = tiled_jobs({_job_name(f) for f in files}, tiles)
+    log = [tr("Board outline: {:.3f} x {:.3f} mm", "Platinenkontur: {:.3f} x {:.3f} mm").format(box.width, box.height),
+           tr("Tiling: {} boards ({} x {}), {} mm apart - panel {:.2f} x {:.2f} mm.",
+              "Kacheln: {} Platinen ({} x {}), {} mm Abstand - Nutzen {:.2f} x {:.2f} mm.").format(
+               layout.count, layout.columns, layout.rows, format_number(layout.gap), layout.width, layout.height),
+           tr("Done. G-code files:", "Fertig. G-Code-Dateien:")]
+    log += ["  " + f + (tr("  ({} boards)", "  ({} Platinen)").format(layout.count) if _job_name(f) in tiled else "")
+            for f in files]
+    log += [""] + frame_steps(files, Inputs(board_box=box, cut_side="front"), "leftright", tiles.pocket, layout)
+    shots.append(("tiles", titles.index("Tiling"), tiles, log))
 
     os.makedirs(OUT, exist_ok=True)
     for name, index, settings, log_lines in shots:

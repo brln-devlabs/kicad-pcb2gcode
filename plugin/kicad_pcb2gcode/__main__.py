@@ -16,6 +16,18 @@ from .i18n import set_lang
 from .settings import SIDES
 
 
+def tile_counts(text: str) -> "tuple[int, int]":
+    """"3x2" -> (3, 2): columns, rows."""
+    parts = text.lower().replace("*", "x").split("x")
+    try:
+        columns, rows = (int(part) for part in parts) if len(parts) == 2 else (int(parts[0]), 1)
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected COLUMNSxROWS, e.g. 3x2") from None
+    if columns < 1 or rows < 1:
+        raise argparse.ArgumentTypeError("columns and rows must be at least 1")
+    return columns, rows
+
+
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         prog="python -m kicad_pcb2gcode",
@@ -39,6 +51,10 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                    help="double-sided machining with a pocket milled into the spoilboard instead of a frame "
                         "(implies --double-sided)")
     p.add_argument("--flip", choices=("leftright", "topbottom"), help="axis the board is turned over about")
+    p.add_argument("--tiles", metavar="COLSxROWS", type=tile_counts,
+                   help="several copies of the board on one blank, e.g. 3x2 (3 columns, 2 rows); double-sided "
+                        "machining tiles only what is milled on the blank")
+    p.add_argument("--tile-gap", metavar="MM", type=float, help="gap between the copies, edge to edge")
     p.add_argument("--outer-layers-only", action="store_true",
                    help="mill F.Cu/B.Cu even if inner copper layers carry copper")
     p.add_argument("--output", metavar="DIR", help="output folder (absolute, or relative to the board)")
@@ -82,6 +98,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         overrides["drill"] = {"holes": args.holes}
     if args.pocket:
         overrides["pocket"] = {"enabled": True}
+    tiles = {}
+    if args.tiles:
+        tiles["columns"], tiles["rows"] = args.tiles
+    if args.tile_gap is not None:
+        tiles["gap"] = args.tile_gap
+    if tiles:
+        overrides["tiles"] = tiles
 
     from .app import main_standalone
 

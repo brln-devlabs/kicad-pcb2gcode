@@ -4,8 +4,8 @@ Layout of the output folder (``<project>/gcode`` by default)::
 
     gcode/
       millproject          configuration handed to pcb2gcode
-      <name>_front.ngc     … G-code written by pcb2gcode
-      <name>_pocket.ngc    pocket in the spoilboard (double-sided; written by the plugin)
+      01_<name>_front.ngc  … G-code written by pcb2gcode, numbered in the order of work
+      03_<name>_pocket.ngc pocket in the spoilboard (double-sided; written by the plugin)
       cam/                 intermediate files
         front.gbr back.gbr outline.gbr drill.drl
         <name>.kicad_pcb   copy of the open board (when exported from KiCad)
@@ -21,7 +21,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from . import gerber, pocket, preview
 from .boardfile import board_thickness, copper_zone_clearances, inner_copper_layers, read_board, special_via_kinds
@@ -388,9 +388,15 @@ def _job_name(path: str) -> str:
 HOLE_JOBS = ("drill", "milldrill", "npth_drill", "npth_milldrill")
 
 
-def frame_steps(files: List[str], inputs: Inputs, flip_axis: str,
-                pocket_settings: Optional[PocketSettings] = None) -> List[str]:
-    """Operator instructions for double-sided machining, in machining order.
+# A step of the order of work: (job, label) runs a G-code file, (None, text)
+# is something the operator does.
+Step = Tuple[Optional[str], str]
+
+
+def frame_plan(jobs: Set[str], inputs: Inputs, flip_axis: str,
+               pocket_settings: Optional[PocketSettings] = None) -> List[Step]:
+    """The order of work for double-sided machining, given the jobs that
+    have a G-code file ("front", "drill", "mask_back" ...).
 
     With an outline, the top side, the holes and the outline are milled from
     the top on a blank larger than the board. The cut-out board is then
@@ -405,29 +411,30 @@ def frame_steps(files: List[str], inputs: Inputs, flip_axis: str,
     milled, the board is turned over and the other side follows. When there
     are solder mask openings, the holes are drilled at the very end, after
     the mask, top side up."""
-    by_job = {_job_name(path): os.path.basename(path) for path in files}
     box = inputs.board_box
     size = "{:.2f} x {:.2f} mm".format(box.width, box.height) if box else "?"
     flip = (tr("left/right (about the vertical centre line)", "links/rechts (um die senkrechte Mittelachse)")
             if flip_axis == "leftright" else
             tr("top/bottom (about the horizontal centre line)", "oben/unten (um die waagerechte Mittelachse)"))
     side_up = {"front": tr("top side up", "Oberseite oben"), "back": tr("bottom side up", "Unterseite oben")}
-    in_pocket = "pocket" in by_job
-    masks = [job for job in ("mask_front", "mask_back") if job in by_job]
-    holes = [job for job in HOLE_JOBS if job in by_job]
+    in_pocket = "pocket" in jobs
+    masks = [job for job in ("mask_front", "mask_back") if job in jobs]
+    holes = [job for job in HOLE_JOBS if job in jobs]
     holes_last = bool(masks)  # no lacquer in the holes: drill after the solder mask
-    split = "npth_drill" in by_job or "npth_milldrill" in by_job
+    split = "npth_drill" in jobs or "npth_milldrill" in jobs
     hole_labels = {"drill": tr("drill PTH", "bohren PTH") if split else tr("drill", "bohren"),
                    "milldrill": tr("mill holes PTH", "Löcher fräsen PTH") if split else tr("mill holes", "Löcher fräsen"),
                    "npth_drill": tr("drill NPTH", "bohren NPTH"),
                    "npth_milldrill": tr("mill holes NPTH", "Löcher fräsen NPTH")}
 
-    lines = [tr("Double-sided - order of work:", "Doppelseitig - Ablauf:")]
-    steps: List[str] = []
+    steps: List[Step] = []
     state = {"up": "front", "held": False}  # side facing up; board in the frame or pocket
 
     def run(job: str, label: str) -> None:
-        steps.append("{}  ({})".format(by_job[job], label))
+        steps.append((job, label))
+
+    def do(text: str) -> None:
+        steps.append((None, text))
 
     def drill_holes(after_mask: bool) -> None:
         for i, job in enumerate(holes):
@@ -438,12 +445,10 @@ def frame_steps(files: List[str], inputs: Inputs, flip_axis: str,
 
     def turn() -> None:
         if in_pocket:
-            steps.append(tr("Turn the board over {} and push it into the lower-left corner again - keep the origin.",
-                            "Platine {} wenden und wieder in die linke untere Ecke schieben - Nullpunkt bleibt.")
-                         .format(flip))
+            do(tr("Turn the board over {} and push it into the lower-left corner again - keep the origin.",
+                  "Platine {} wenden und wieder in die linke untere Ecke schieben - Nullpunkt bleibt.").format(flip))
         else:
-            steps.append(tr("Turn the board over {} - keep the origin.",
-                            "Platine {} wenden - Nullpunkt bleibt.").format(flip))
+            do(tr("Turn the board over {} - keep the origin.", "Platine {} wenden - Nullpunkt bleibt.").format(flip))
         state["up"] = "back" if state["up"] == "front" else "front"
 
     def put_in(side: str, prefix: str = "") -> None:
@@ -461,15 +466,15 @@ def frame_steps(files: List[str], inputs: Inputs, flip_axis: str,
                       "Platine {} wenden und in den Rahmen legen, Unterseite oben.").format(flip)
         else:
             text = tr("put the board into the frame, top side up.", "Platine in den Rahmen legen, Oberseite oben.")
-        steps.append(prefix + text if prefix else text[0].upper() + text[1:])
+        do(prefix + text if prefix else text[0].upper() + text[1:])
         state.update(up=side, held=True)
 
-    if "outline" in by_job:
-        lines.append(tr("  Blank larger than the board ({}) on the machine, top side up; X0/Y0 = lower-left corner "
-                        "of the board, Z0 on the copper.",
-                        "  Rohling, größer als die Platine ({}), auf der Maschine, Oberseite oben; X0/Y0 = linke "
-                        "untere Ecke der Platine, Z0 auf dem Kupfer.").format(size))
-        if "front" in by_job:
+    if "outline" in jobs:
+        do(tr("Blank larger than the board ({}) on the machine, top side up; X0/Y0 = lower-left corner of the "
+              "board, Z0 on the copper.",
+              "Rohling, größer als die Platine ({}), auf der Maschine, Oberseite oben; X0/Y0 = linke untere Ecke "
+              "der Platine, Z0 auf dem Kupfer.").format(size))
+        if "front" in jobs:
             run("front", tr("top side", "Oberseite"))
         if not holes_last:
             drill_holes(after_mask=False)
@@ -478,20 +483,20 @@ def frame_steps(files: List[str], inputs: Inputs, flip_axis: str,
             p = pocket_settings or PocketSettings()
             pocket_size = ("{:.2f} x {:.2f} mm".format(box.width + p.clearance, box.height + p.clearance)
                            if box else "?")
-            steps.append(tr(
+            do(tr(
                 "Take off the board and the rest of the blank. Set Z0 on the surface of the spoilboard. X0/Y0 may "
                 "be set anew, at the lower-left corner of the pocket (e.g. beside the groove of the outline).",
                 "Platine und Rohlingsrest abnehmen. Z0 auf die Oberfläche der Opferplatte setzen. X0/Y0 darf neu "
                 "gesetzt werden, auf die linke untere Ecke der Tasche (z. B. neben der Nut der Kontur)."))
             run("pocket", tr("mill the pocket into the spoilboard, {}, {} mm deep",
                              "Tasche in die Opferplatte fräsen, {}, {} mm tief").format(pocket_size, fmt(abs(p.zcut))))
-        elif "back" in by_job or masks or (holes and holes_last):
-            steps.append(tr("Take off the board and the rest of the blank. From now on X0/Y0 = lower-left corner "
-                            "of the frame.",
-                            "Platine und Rohlingsrest abnehmen. Ab jetzt X0/Y0 = linke untere Rahmenecke."))
-        if "back" in by_job:
+        elif "back" in jobs or masks or (holes and holes_last):
+            do(tr("Take off the board and the rest of the blank. From now on X0/Y0 = lower-left corner of the "
+                  "frame.",
+                  "Platine und Rohlingsrest abnehmen. Ab jetzt X0/Y0 = linke untere Rahmenecke."))
+        if "back" in jobs:
             put_in("back")
-            steps[-1] += " " + tr("Set Z0 on the copper.", "Z0 auf das Kupfer setzen.")
+            steps[-1] = (None, steps[-1][1] + " " + tr("Set Z0 on the copper.", "Z0 auf das Kupfer setzen."))
     else:
         if in_pocket:
             p = pocket_settings or PocketSettings()
@@ -501,22 +506,22 @@ def frame_steps(files: List[str], inputs: Inputs, flip_axis: str,
                              "spoilboard, X0/Y0 = lower-left corner of the pocket",
                              "Tasche in die Opferplatte fräsen, {}, {} mm tief - Z0 auf der Oberfläche der "
                              "Opferplatte, X0/Y0 = linke untere Ecke der Tasche").format(pocket_size, fmt(abs(p.zcut))))
-            steps.append(tr("Put the blank ({}) into the pocket, top side up, pushed into the lower-left corner "
-                            "(X0/Y0). Set Z0 on the copper.",
-                            "Rohling ({}) in die Tasche legen, Oberseite oben, in die linke untere Ecke (X0/Y0) "
-                            "schieben. Z0 auf das Kupfer setzen.").format(size))
+            do(tr("Put the blank ({}) into the pocket, top side up, pushed into the lower-left corner (X0/Y0). "
+                  "Set Z0 on the copper.",
+                  "Rohling ({}) in die Tasche legen, Oberseite oben, in die linke untere Ecke (X0/Y0) schieben. "
+                  "Z0 auf das Kupfer setzen.").format(size))
         else:
-            lines.append(tr("  Blank {} in the frame, origin X0/Y0 = lower-left corner of the frame.",
-                            "  Rohling {} in den Rahmen, Nullpunkt X0/Y0 = linke untere Rahmenecke.").format(size))
+            do(tr("Blank {} in the frame, origin X0/Y0 = lower-left corner of the frame.",
+                  "Rohling {} in den Rahmen, Nullpunkt X0/Y0 = linke untere Rahmenecke.").format(size))
         state["held"] = True
-        if "front" in by_job:
+        if "front" in jobs:
             run("front", tr("top side", "Oberseite"))
         if not holes_last:
             drill_holes(after_mask=False)
-        if "back" in by_job:
+        if "back" in jobs:
             turn()
 
-    if "back" in by_job:
+    if "back" in jobs:
         run("back", tr("bottom side", "Unterseite"))
 
     if masks:
@@ -532,7 +537,7 @@ def frame_steps(files: List[str], inputs: Inputs, flip_axis: str,
                           "Platine wieder in die Tasche legen ({}) und in die linke untere Ecke schieben.")
             else:
                 text = tr("put the board back into the frame ({}).", "Platine wieder in den Rahmen ({}).")
-            steps.append(apply + text.format(side_up[first]))
+            do(apply + text.format(side_up[first]))
             state["up"] = first
         else:
             put_in(first, prefix=apply)
@@ -546,7 +551,56 @@ def frame_steps(files: List[str], inputs: Inputs, flip_axis: str,
             turn()
         drill_holes(after_mask=True)
 
-    return lines + ["  {}. {}".format(n, text) for n, text in enumerate(steps, 1)]
+    return steps
+
+
+def frame_steps(files: List[str], inputs: Inputs, flip_axis: str,
+                pocket_settings: Optional[PocketSettings] = None) -> List[str]:
+    """Operator instructions for double-sided machining: the G-code files
+    (numbered in this order) and, marked with "-", what to do in between."""
+    by_job = {_job_name(path): os.path.basename(path) for path in files}
+    lines = [tr("Double-sided - order of work:", "Doppelseitig - Ablauf:")]
+    for job, text in frame_plan(set(by_job), inputs, flip_axis, pocket_settings):
+        lines.append("  {}  ({})".format(by_job[job], text) if job else "  - " + text)
+    return lines
+
+
+def single_setup_order(jobs: Set[str]) -> List[str]:
+    """Order of the files without double-sided machining: copper, solder
+    mask (the side milled last first), holes - after the mask, so no lacquer
+    runs into them - and the outline last, so the board stays held."""
+    copper = [job for job in ("front", "back") if job in jobs]
+    up = copper[-1] if copper else "front"
+    masks = sorted((job for job in ("mask_front", "mask_back") if job in jobs), key=lambda job: job != "mask_" + up)
+    holes = [job for job in HOLE_JOBS if job in jobs]
+    return copper + masks + holes + [job for job in ("outline",) if job in jobs]
+
+
+def work_order(files: List[str], settings: Settings, inputs: Inputs) -> List[str]:
+    """The jobs of ``files`` in machining order."""
+    jobs = {_job_name(path) for path in files}
+    if settings.general.double_sided:
+        plan = frame_plan(jobs, inputs, settings.general.flip_axis, settings.pocket)
+        order = [job for job, _ in plan if job]
+    else:
+        order = single_setup_order(jobs)
+    return order + sorted(jobs - set(order))
+
+
+def numbered_name(path: str, number: int) -> str:
+    return os.path.join(os.path.dirname(path), "{:02d}_{}".format(number, os.path.basename(path)))
+
+
+def number_outputs(files: List[str], order: List[str]) -> List[str]:
+    """Prefix every file with its place in ``order`` (01_, 02_ ...), so a
+    file list sorted by name is the order of work."""
+    rank = {job: n for n, job in enumerate(order, 1)}
+    numbered = []
+    for path in files:
+        target = numbered_name(path, rank.get(_job_name(path), len(order) + 1))
+        os.replace(path, target)
+        numbered.append(target)
+    return sorted(numbered)
 
 
 POCKET_PREVIEW_RUN = "pocket"
@@ -676,13 +730,14 @@ def rename_outputs(files: List[str], extension: str) -> List[str]:
 def clean_outputs(output_dir: str, basename: str = "") -> None:
     """Remove G-code from earlier runs so stale files cannot be mistaken for new ones:
     every .ngc (what pcb2gcode writes) and this board's files in any other
-    selectable extension."""
+    selectable extension, numbered or not."""
     from .settings import FILE_EXTENSIONS
 
     stale = glob.glob(os.path.join(output_dir, "*.ngc"))
     if basename:
         for ext in FILE_EXTENSIONS:
-            stale += glob.glob(os.path.join(output_dir, glob.escape(basename) + "_*." + ext))
+            for prefix in ("", "[0-9][0-9]_"):
+                stale += glob.glob(os.path.join(output_dir, prefix + glob.escape(basename) + "_*." + ext))
     stale += [os.path.join(output_dir, name) for name in ("STEPS.txt", "ABLAUF.txt")]
     for path in stale:
         if not os.path.isfile(path):
@@ -815,6 +870,7 @@ def run_job(req: JobRequest, log: Log = print) -> JobResult:
 
     files = sorted(glob.glob(os.path.join(req.output_dir, "*.ngc")))
     files = rename_outputs(files, req.settings.general.file_extension)
+    files = number_outputs(files, work_order(files, req.settings, inputs))
     if req.settings.machine.skip_first_pause:
         removed = sum(remove_first_pause(path) for path in files)
         if removed:

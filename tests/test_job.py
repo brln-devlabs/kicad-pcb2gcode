@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from kicad_pcb2gcode.app import BoardContext, generate
-from kicad_pcb2gcode.job import JobError, JobRequest, basename_for, run_job
+from kicad_pcb2gcode.job import JobError, JobRequest, basename_for, run_job, single_setup_order
 from kicad_pcb2gcode.settings import AppConfig, Settings, board_settings_path
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="fake tools are POSIX scripts")
@@ -46,9 +46,10 @@ def test_auto_sides_mill_the_side_with_traces(board):
     assert result.sides == "back"
     assert result.inputs.back == "cam/back.gbr"
     assert result.inputs.front is None
-    names = sorted(os.path.basename(f) for f in result.files)
-    assert names == ["my_board_back.ngc", "my_board_drill.ngc", "my_board_mask_back.ngc",
-                     "my_board_mask_front.ngc", "my_board_outline.ngc"]
+    # numbered in the order of work: copper, solder mask, holes after the mask, outline last
+    assert [os.path.basename(f) for f in result.files] == [
+        "01_my_board_back.ngc", "02_my_board_mask_back.ngc", "03_my_board_mask_front.ngc",
+        "04_my_board_drill.ngc", "05_my_board_outline.ngc"]
     millproject = open(result.millproject_path).read()
     assert "back=cam/back.gbr" in millproject
     assert "drill=cam/drill.drl" in millproject
@@ -68,7 +69,7 @@ def test_skip_drill_and_outline(board):
     s.general.export_outline = False
     result = run_job(request(board, s), lambda line: None)
     assert [os.path.basename(f) for f in result.files] == [
-        "my_board_back.ngc", "my_board_mask_back.ngc", "my_board_mask_front.ngc"]
+        "01_my_board_back.ngc", "02_my_board_mask_back.ngc", "03_my_board_mask_front.ngc"]
 
 
 def test_stale_gcode_is_removed(board):
@@ -77,6 +78,25 @@ def test_stale_gcode_is_removed(board):
     open(os.path.join(out, "old_front.ngc"), "w").close()
     result = run_job(request(board), lambda line: None)
     assert "old_front.ngc" not in [os.path.basename(f) for f in result.files]
+
+
+def test_a_second_run_numbers_the_files_once(board):
+    first = [os.path.basename(f) for f in run_job(request(board), lambda line: None).files]
+    s = Settings()
+    s.general.file_extension = "nc"
+    second = run_job(request(board, s), lambda line: None)
+    assert [os.path.basename(f) for f in second.files] == [name[:-4] + ".nc" for name in first]
+    assert sorted(os.listdir(second.output_dir)) == sorted(
+        [os.path.basename(f) for f in second.files] + ["cam", "millproject", "millproject_mask", "preview"])
+
+
+def test_order_without_double_sided_machining():
+    # copper, solder mask (the side milled last first), holes after the mask, outline last
+    assert single_setup_order({"front", "back", "mask_front", "mask_back", "drill", "npth_drill", "outline"}) == [
+        "front", "back", "mask_back", "mask_front", "drill", "npth_drill", "outline"]
+    assert single_setup_order({"front", "mask_front", "mask_back", "drill", "outline"}) == [
+        "front", "mask_front", "mask_back", "drill", "outline"]
+    assert single_setup_order({"back", "drill", "milldrill", "outline"}) == ["back", "drill", "milldrill", "outline"]
 
 
 def test_gerbers_fallback(board, monkeypatch):
@@ -238,8 +258,11 @@ def test_unsaved_changes_can_be_switched_off(board):
 
 
 def frame_order(result):
+    """The lines of STEPS.txt after the heading: numbered files and, marked
+    with "- ", what to do in between."""
     steps = open(os.path.join(result.output_dir, "STEPS.txt")).read().splitlines()
-    return [line.split(".", 1)[1].strip() for line in steps if line.strip()[:2].rstrip(".").isdigit()]
+    assert all(line.startswith("  ") for line in steps[1:])
+    return [line[2:] for line in steps[1:]]
 
 
 def test_double_sided(board):
@@ -248,9 +271,10 @@ def test_double_sided(board):
     s.general.sides = "both"
     log = []
     result = run_job(request(board, s), log.append)
-    names = sorted(os.path.basename(f) for f in result.files)
-    assert names == ["my_board_back.ngc", "my_board_drill.ngc", "my_board_front.ngc",
-                     "my_board_mask_back.ngc", "my_board_mask_front.ngc", "my_board_outline.ngc"]
+    # numbered in the order of work; with solder mask openings the holes come last
+    assert [os.path.basename(f) for f in result.files] == [
+        "01_my_board_front.ngc", "02_my_board_outline.ngc", "03_my_board_back.ngc",
+        "04_my_board_mask_back.ngc", "05_my_board_mask_front.ngc", "06_my_board_drill.ngc"]
     millproject = open(result.millproject_path).read()
     assert "outline=cam/outline.gbr" in millproject
     assert "cut-side=front" in millproject  # cut out of the blank, top side up
@@ -258,22 +282,21 @@ def test_double_sided(board):
     assert "x-offset=0" in millproject and "mirror-axis=5" in millproject  # fake outline 10 x 10 mm
     steps = open(os.path.join(result.output_dir, "STEPS.txt")).read().splitlines()
     assert steps[0] == "Double-sided - order of work:"
-    assert steps[1].startswith("  Blank larger than the board (10.00 x 10.00 mm) on the machine, top side up")
     order = frame_order(result)
-    # with solder mask openings the holes come last, after the mask
-    assert order[0] == "my_board_front.ngc  (top side)"
-    assert order[1] == "my_board_outline.ngc  (cut the outline, top side up)"
-    assert order[2].startswith("Take off the board and the rest of the blank. From now on X0/Y0 = lower-left "
+    assert order[0].startswith("- Blank larger than the board (10.00 x 10.00 mm) on the machine, top side up")
+    assert order[1] == "01_my_board_front.ngc  (top side)"
+    assert order[2] == "02_my_board_outline.ngc  (cut the outline, top side up)"
+    assert order[3].startswith("- Take off the board and the rest of the blank. From now on X0/Y0 = lower-left "
                                "corner of the frame")
-    assert order[3].startswith("Turn the board over left/right") and "into the frame, bottom side up" in order[3]
-    assert "Set Z0 on the copper" in order[3]
-    assert order[4] == "my_board_back.ngc  (bottom side)"
-    assert order[5].startswith("Apply and cure the solder mask") and "(bottom side up)" in order[5]
-    assert order[6].startswith("my_board_mask_back.ngc")
-    assert order[7].startswith("Turn the board over left/right")
-    assert order[8].startswith("my_board_mask_front.ngc")
-    assert order[9] == "my_board_drill.ngc  (drill - after the solder mask)"
-    assert len(order) == 10
+    assert order[4].startswith("- Turn the board over left/right") and "into the frame, bottom side up" in order[4]
+    assert "Set Z0 on the copper" in order[4]
+    assert order[5] == "03_my_board_back.ngc  (bottom side)"
+    assert order[6].startswith("- Apply and cure the solder mask") and "(bottom side up)" in order[6]
+    assert order[7] == "04_my_board_mask_back.ngc  (solder mask bottom)"
+    assert order[8].startswith("- Turn the board over left/right")
+    assert order[9] == "05_my_board_mask_front.ngc  (solder mask top)"
+    assert order[10] == "06_my_board_drill.ngc  (drill - after the solder mask)"
+    assert len(order) == 11
     assert any("Board outline: 10.000 x 10.000 mm" in line for line in log)
     assert any("outline is cut from the top, out of the blank" in line for line in log)
 
@@ -284,14 +307,11 @@ def test_double_sided_without_solder_mask_drills_before_the_outline(board):
     s.general.sides = "both"
     s.mask.enabled = False
     result = run_job(request(board, s), lambda line: None)
-    order = frame_order(result)
-    assert order[0] == "my_board_front.ngc  (top side)"
-    assert order[1] == "my_board_drill.ngc  (drill)"
-    assert order[2] == "my_board_outline.ngc  (cut the outline, top side up)"
-    assert order[3].startswith("Take off the board")
-    assert order[4].startswith("Turn the board over left/right") and "into the frame" in order[4]
-    assert order[5] == "my_board_back.ngc  (bottom side)"
-    assert len(order) == 6
+    order = [line for line in frame_order(result) if not line.startswith("- ")]
+    assert order == ["01_my_board_front.ngc  (top side)", "02_my_board_drill.ngc  (drill)",
+                     "03_my_board_outline.ngc  (cut the outline, top side up)", "04_my_board_back.ngc  (bottom side)"]
+    assert frame_order(result)[5].startswith("- Turn the board over left/right") and "into the frame" in \
+        frame_order(result)[5]
 
 
 def test_old_flip_frame_setting_is_read():
@@ -319,12 +339,11 @@ def test_double_sided_without_outline_cut(board):
     millproject = open(result.millproject_path).read()
     assert "outline=" not in millproject and "x-offset=" in millproject
     assert not any(f.endswith("_outline.ngc") for f in result.files)
-    steps = open(os.path.join(result.output_dir, "STEPS.txt")).read()
-    assert "Blank 10.00 x 10.00 mm in the frame" in steps
     order = frame_order(result)
-    assert order[0].startswith("my_board_front.ngc") and order[1].startswith("Turn the board over")
-    assert order[2].startswith("my_board_back.ngc")
-    assert order[-1] == "my_board_drill.ngc  (drill - after the solder mask)"
+    assert order[0] == "- Blank 10.00 x 10.00 mm in the frame, origin X0/Y0 = lower-left corner of the frame."
+    assert order[1] == "01_my_board_front.ngc  (top side)" and order[2].startswith("- Turn the board over")
+    assert order[3] == "02_my_board_back.ngc  (bottom side)"
+    assert order[-1] == "05_my_board_drill.ngc  (drill - after the solder mask)"
 
 
 def test_outline_defines_origin_even_when_not_cut(board):
@@ -443,8 +462,8 @@ def test_holes_merged_is_the_default(board):
 
 def test_holes_separate(board):
     result = run_with_holes(board, "separate")
-    names = sorted(os.path.basename(f) for f in result.files)
-    assert "my_board_drill.ngc" in names and "my_board_npth_drill.ngc" in names
+    assert [os.path.basename(f) for f in result.files] == [
+        "01_my_board_back.ngc", "02_my_board_drill.ngc", "03_my_board_npth_drill.ngc", "04_my_board_outline.ngc"]
     main = read_options(result.millproject_path)
     npth = read_options(os.path.join(result.output_dir, "millproject_npth"))
     assert main["drill"] == "cam/drill_pth.drl"
@@ -478,9 +497,11 @@ def test_double_sided_with_separate_holes(board):
     s.drill.holes = "separate"
     s.mask.enabled = False
     result = run_job(request(board, s), lambda line: None)
+    files = [line.split("  ")[0] for line in frame_order(result) if not line.startswith("- ")]
+    assert files == ["01_my_board_front.ngc", "02_my_board_drill.ngc", "03_my_board_npth_drill.ngc",
+                     "04_my_board_outline.ngc", "05_my_board_back.ngc"]
     steps = open(os.path.join(result.output_dir, "STEPS.txt")).read()
-    assert steps.index("my_board_drill.ngc  (drill PTH)") < steps.index("my_board_npth_drill.ngc  (drill NPTH)")
-    assert steps.index("my_board_npth_drill.ngc") < steps.index("my_board_outline.ngc")
+    assert "02_my_board_drill.ngc  (drill PTH)" in steps and "03_my_board_npth_drill.ngc  (drill NPTH)" in steps
     npth = read_options(os.path.join(result.output_dir, "millproject_npth"))
     assert npth["drill-side"] == "front"
 
@@ -532,15 +553,16 @@ def test_file_extension(board):
 def test_switching_extension_removes_old_files_of_this_board_only(board):
     out = os.path.join(os.path.dirname(board), "gcode")
     os.makedirs(out)
-    for name in ("my_board_back.gcode", "my_board_drill.tap", "notes.txt", "other_board_back.nc"):
+    for name in ("my_board_back.gcode", "my_board_drill.tap", "03_my_board_drill.nc", "notes.txt",
+                 "other_board_back.nc", "01_other_board_back.nc"):
         open(os.path.join(out, name), "w").close()
     s = Settings()
     s.general.file_extension = "txt"
     result = run_job(request(board, s), lambda line: None)
     left = set(os.listdir(out))
-    assert "my_board_back.gcode" not in left and "my_board_drill.tap" not in left
-    assert {"notes.txt", "other_board_back.nc"} <= left
-    assert "my_board_back.txt" in left and os.path.join(out, "my_board_back.txt") in result.files
+    assert not {"my_board_back.gcode", "my_board_drill.tap", "03_my_board_drill.nc"} & left
+    assert {"notes.txt", "other_board_back.nc", "01_other_board_back.nc"} <= left
+    assert "01_my_board_back.txt" in left and os.path.join(out, "01_my_board_back.txt") in result.files
 
 
 def test_double_sided_steps_use_the_chosen_extension(board):
@@ -551,7 +573,7 @@ def test_double_sided_steps_use_the_chosen_extension(board):
     s.mask.enabled = False
     result = run_job(request(board, s), lambda line: None)
     steps = open(os.path.join(result.output_dir, "STEPS.txt")).read()
-    assert "my_board_front.gcode  (top side)" in steps and "my_board_back.gcode  (bottom side)" in steps
+    assert "01_my_board_front.gcode  (top side)" in steps and "04_my_board_back.gcode  (bottom side)" in steps
 
 
 def test_unknown_extension_falls_back():
@@ -641,25 +663,27 @@ def test_double_sided_with_pocket_in_the_spoilboard(board):
     s.pocket.enabled = True
     log = []
     result = run_job(request(board, s), log.append)
-    names = sorted(os.path.basename(f) for f in result.files)
-    assert "my_board_pocket.ngc" in names
+    assert [os.path.basename(f) for f in result.files] == [
+        "01_my_board_front.ngc", "02_my_board_outline.ngc", "03_my_board_pocket.ngc", "04_my_board_back.ngc",
+        "05_my_board_mask_back.ngc", "06_my_board_mask_front.ngc", "07_my_board_drill.ngc"]
     order = frame_order(result)
-    assert order[0] == "my_board_front.ngc  (top side)"
-    assert order[1] == "my_board_outline.ngc  (cut the outline, top side up)"
-    assert order[2].startswith("Take off the board") and "Z0 on the surface of the spoilboard" in order[2]
-    assert "X0/Y0 may be set anew, at the lower-left corner of the pocket" in order[2]
-    assert order[3] == "my_board_pocket.ngc  (mill the pocket into the spoilboard, 10.10 x 10.10 mm, 1 mm deep)"
-    assert order[4].startswith("Turn the board over left/right") and "into the pocket, bottom side up, pushed " \
-        "into the lower-left corner. Set Z0 on the copper." in order[4]
-    assert order[5] == "my_board_back.ngc  (bottom side)"
-    assert order[6].startswith("Apply and cure the solder mask, put the board back into the pocket (bottom side up)")
-    assert order[7].startswith("my_board_mask_back.ngc")
-    assert order[8].startswith("Turn the board over left/right") and "push it into the lower-left corner again" in order[8]
-    assert order[9].startswith("my_board_mask_front.ngc")
-    assert order[10] == "my_board_drill.ngc  (drill - after the solder mask)"
-    assert len(order) == 11
+    assert order[0].startswith("- Blank larger than the board")
+    assert order[1] == "01_my_board_front.ngc  (top side)"
+    assert order[2] == "02_my_board_outline.ngc  (cut the outline, top side up)"
+    assert order[3].startswith("- Take off the board") and "Z0 on the surface of the spoilboard" in order[3]
+    assert "X0/Y0 may be set anew, at the lower-left corner of the pocket" in order[3]
+    assert order[4] == "03_my_board_pocket.ngc  (mill the pocket into the spoilboard, 10.10 x 10.10 mm, 1 mm deep)"
+    assert order[5].startswith("- Turn the board over left/right") and "into the pocket, bottom side up, pushed " \
+        "into the lower-left corner. Set Z0 on the copper." in order[5]
+    assert order[6] == "04_my_board_back.ngc  (bottom side)"
+    assert order[7].startswith("- Apply and cure the solder mask, put the board back into the pocket (bottom side up)")
+    assert order[8].startswith("05_my_board_mask_back.ngc")
+    assert order[9].startswith("- Turn the board over left/right") and "push it into the lower-left corner again" in order[9]
+    assert order[10].startswith("06_my_board_mask_front.ngc")
+    assert order[11] == "07_my_board_drill.ngc  (drill - after the solder mask)"
+    assert len(order) == 12
     assert any("Pocket in the spoilboard: 10.10 x 10.10 mm, 1 mm deep" in line for line in log)
-    text = open(os.path.join(result.output_dir, "my_board_pocket.ngc")).read()
+    text = open(os.path.join(result.output_dir, "03_my_board_pocket.ngc")).read()
     assert "SURFACE OF THE SPOILBOARD" in text
     code = [line.split("(")[0].strip() for line in text.splitlines()]
     assert code[code.index("G90") + 1:code.index("G90") + 3] == ["G53 G0 Z-60", "G0 X0 Y0"]  # start move added
@@ -682,10 +706,10 @@ def test_pocket_for_a_blank_of_the_final_size(board):
     s.pocket.enabled = True
     result = run_job(request(board, s), lambda line: None)
     order = frame_order(result)
-    assert order[0].startswith("my_board_pocket.ngc  (mill the pocket into the spoilboard")
+    assert order[0].startswith("01_my_board_pocket.ngc  (mill the pocket into the spoilboard")
     assert "Z0 on the surface of the spoilboard, X0/Y0 = lower-left corner of the pocket" in order[0]
-    assert order[1].startswith("Put the blank (10.00 x 10.00 mm) into the pocket")
-    assert order[2].startswith("my_board_drill.ngc") and order[4].startswith("my_board_back.ngc")
+    assert order[1].startswith("- Put the blank (10.00 x 10.00 mm) into the pocket")
+    assert order[2].startswith("02_my_board_drill.ngc") and order[4].startswith("03_my_board_back.ngc")
     assert len(order) == 5
 
 
@@ -696,11 +720,11 @@ def test_pocket_follows_extension_and_pause_settings(board):
     s.general.file_extension = "nc"
     s.machine.skip_first_pause = True
     result = run_job(request(board, s), lambda line: None)
-    path = os.path.join(result.output_dir, "my_board_pocket.nc")
+    path = os.path.join(result.output_dir, "02_my_board_pocket.nc")
     assert path in result.files
     code = [line.split("(")[0].strip() for line in open(path)]
     assert "M0" not in code
-    assert "my_board_pocket.nc  (mill the pocket" in open(os.path.join(result.output_dir, "STEPS.txt")).read()
+    assert "02_my_board_pocket.nc  (mill the pocket" in open(os.path.join(result.output_dir, "STEPS.txt")).read()
 
 
 def test_invalid_pocket_settings_stop_before_pcb2gcode(board):

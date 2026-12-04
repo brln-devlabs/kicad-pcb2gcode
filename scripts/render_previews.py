@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(ROOT, "plugin"))
 from kicad_pcb2gcode import __version__, i18n  # noqa: E402
 from kicad_pcb2gcode.form import PAGES, Field, Heading, format_number, label_text  # noqa: E402
 from kicad_pcb2gcode.gerber import Box  # noqa: E402
-from kicad_pcb2gcode.job import frame_steps  # noqa: E402
+from kicad_pcb2gcode.job import _job_name, frame_steps, numbered_name, work_order  # noqa: E402
 from kicad_pcb2gcode.millproject import Inputs  # noqa: E402
 from kicad_pcb2gcode.settings import Settings  # noqa: E402
 
@@ -222,6 +222,8 @@ def render(lang: str) -> None:
     files = ["sensor-board_front.ngc", "sensor-board_drill.ngc", "sensor-board_back.ngc",
              "sensor-board_mask_back.ngc", "sensor-board_mask_front.ngc", "sensor-board_outline.ngc",
              "sensor-board_pocket.ngc"]
+    order = work_order(files, double, Inputs(board_box=box))
+    files = [numbered_name(f, order.index(_job_name(f)) + 1) for f in files]
     log = [tr("Board outline: {:.3f} x {:.3f} mm", "Platinenkontur: {:.3f} x {:.3f} mm").format(box.width, box.height),
            tr("Double-sided: the outline is cut from the top, out of the blank, before the board is turned "
               "over into the pocket.",

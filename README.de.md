@@ -121,24 +121,29 @@ mein-board/
   mein-board.kicad_pcb
   mein-board.pcb2gcode.json   Einstellungen dieses Boards (mit ins Repo nehmen)
   gcode/
-    mein-board_back.ngc       Isolationsfräsen Unterseite
-    mein-board_drill.ngc      Bohren
-    mein-board_outline.ngc    Kontur
-    mein-board_mask_back.ngc  Lötstopp-Öffnungen Unterseite
-    mein-board_mask_front.ngc Lötstopp-Öffnungen Oberseite
-    mein-board_pocket.ngc     Tasche in der Opferplatte (doppelseitig, wenn gewählt)
-    millproject               die verwendete pcb2gcode-Konfiguration
-    millproject_mask          … und die des Lötstopp-Laufs
-    millproject_npth          … und die des NPTH-Laufs (Löcher getrennt)
-    cam/                      exportierte Gerber- und Bohrdateien
+    01_mein-board_back.ngc       Isolationsfräsen Unterseite
+    02_mein-board_mask_back.ngc  Lötstopp-Öffnungen Unterseite
+    03_mein-board_mask_front.ngc Lötstopp-Öffnungen Oberseite
+    04_mein-board_drill.ngc      Bohren
+    05_mein-board_outline.ngc    Kontur
+    millproject                  die verwendete pcb2gcode-Konfiguration
+    millproject_mask             … und die des Lötstopp-Laufs
+    millproject_npth             … und die des NPTH-Laufs (Löcher getrennt)
+    cam/                         exportierte Gerber- und Bohrdateien
 ```
+
+Die Zahlen vor den Dateinamen sind die Reihenfolge der Bearbeitung: Kupfer,
+Lötstopp-Öffnungen, Bohrungen – nach dem Lötstopp, damit kein Lack in die
+Löcher läuft – und zuletzt die Kontur. Mit **Doppelseitige Bearbeitung**
+folgen sie deren Ablauf (siehe unten), einschließlich der Tasche in der
+Opferplatte (`<board>_pocket.ngc`).
 
 Die Dateiendung ist im Reiter **Allgemein** wählbar (`.ngc`, `.nc`, `.gcode`,
 `.tap`, `.cnc`, `.txt`); pcb2gcode schreibt `.ngc`, das Plugin benennt die
 Dateien danach um.
 
-Die Dateien nacheinander im G-Code-Sender (Candle, UGS, bCNC, CNCjs …)
-abarbeiten und dazwischen das Werkzeug wechseln. Der Autoleveller von
+Die Dateien in der Reihenfolge ihrer Nummern im G-Code-Sender (Candle, UGS,
+bCNC, CNCjs …) abarbeiten und dazwischen das Werkzeug wechseln. Der Autoleveller von
 pcb2gcode unterstützt GRBL nicht; nutze stattdessen die Höhenkarte deines
 Senders.
 
@@ -200,21 +205,23 @@ Bearbeitung** (oben im Reiter **Doppelseitig**; Kommandozeile
 * steht der Ablauf im Protokoll und in `gcode/ABLAUF.txt`:
 
 ```
-   Rohling, größer als die Platine, auf der Maschine, X0/Y0 = linke untere Platinenecke
-1. board_front.ngc       Oberseite
-2. board_outline.ngc     Kontur ausfräsen, Oberseite oben
-3. Platine und Rohlingsrest abnehmen; ab jetzt X0/Y0 = linke untere Rahmenecke
-4. Platine links/rechts wenden, in den Rahmen, Unterseite oben; Z0 auf das Kupfer
-5. board_back.ngc        Unterseite
-6. Lötstopplack auftragen und aushärten, Platine wieder in den Rahmen (Unterseite oben)
-7. board_mask_back.ngc   Lötstopp Unterseite
-8. Platine wenden – Nullpunkt bleibt
-9. board_mask_front.ngc  Lötstopp Oberseite
-10. board_drill.ngc      bohren – nach dem Lötstopp
+- Rohling, größer als die Platine, auf der Maschine, X0/Y0 = linke untere Platinenecke
+01_board_front.ngc       Oberseite
+02_board_outline.ngc     Kontur ausfräsen, Oberseite oben
+- Platine und Rohlingsrest abnehmen; ab jetzt X0/Y0 = linke untere Rahmenecke
+- Platine links/rechts wenden, in den Rahmen, Unterseite oben; Z0 auf das Kupfer
+03_board_back.ngc        Unterseite
+- Lötstopplack auftragen und aushärten, Platine wieder in den Rahmen (Unterseite oben)
+04_board_mask_back.ngc   Lötstopp Unterseite
+- Platine wenden – Nullpunkt bleibt
+05_board_mask_front.ngc  Lötstopp Oberseite
+06_board_drill.ngc       bohren – nach dem Lötstopp
 ```
 
-Ohne Lötstopp-Öffnungen wird gleich nach der Oberseite gebohrt, vor der
-Kontur (`board_front`, `board_drill`, `board_outline`, …). Hat der Rohling
+Die Dateien sind in dieser Reihenfolge nummeriert; Zeilen mit „-“ sind die
+Handgriffe dazwischen. Ohne Lötstopp-Öffnungen wird gleich nach der Oberseite
+gebohrt, vor der Kontur (`01_board_front`, `02_board_drill`,
+`03_board_outline`, …). Hat der Rohling
 schon seine Endgröße, das Häkchen **Kontur ausfräsen** wegnehmen: Er kommt
 dann gleich in den Rahmen (oder die Tasche) und wird dort oben gefräst.
 
@@ -253,12 +260,12 @@ Kommandozeile `--pocket`) schreibt `<board>_pocket.ngc`.
 Der Ablauf mit Tasche:
 
 ```
-1. board_front.ngc       Oberseite
-2. board_outline.ngc     Kontur ausfräsen, Oberseite oben
-3. Platine und Rohlingsrest abnehmen, Z0 auf die Opferplatte; X0/Y0 darf neu gesetzt werden
-4. board_pocket.ngc      Tasche fräsen
-5. Platine wenden, in die Tasche, in die linke untere Ecke schieben; Z0 auf das Kupfer
-6. board_back.ngc        Unterseite
+01_board_front.ngc       Oberseite
+02_board_outline.ngc     Kontur ausfräsen, Oberseite oben
+- Platine und Rohlingsrest abnehmen, Z0 auf die Opferplatte; X0/Y0 darf neu gesetzt werden
+03_board_pocket.ngc      Tasche fräsen
+- Platine wenden, in die Tasche, in die linke untere Ecke schieben; Z0 auf das Kupfer
+04_board_back.ngc        Unterseite
 …
 ```
 

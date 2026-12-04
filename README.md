@@ -114,24 +114,28 @@ my-board/
   my-board.kicad_pcb
   my-board.pcb2gcode.json   settings of this board (commit it with the design)
   gcode/
-    my-board_back.ngc       isolation milling, bottom side
-    my-board_drill.ngc      drilling
-    my-board_outline.ngc    board outline
-    my-board_mask_back.ngc  solder mask openings, bottom side
-    my-board_mask_front.ngc solder mask openings, top side
-    my-board_pocket.ngc     pocket in the spoilboard (double-sided, if chosen)
-    millproject             the exact pcb2gcode configuration used
-    millproject_mask        … and the one of the solder-mask run
-    millproject_npth        … and of the NPTH run (holes separately)
-    cam/                    exported Gerber and drill files
+    01_my-board_back.ngc       isolation milling, bottom side
+    02_my-board_mask_back.ngc  solder mask openings, bottom side
+    03_my-board_mask_front.ngc solder mask openings, top side
+    04_my-board_drill.ngc      drilling
+    05_my-board_outline.ngc    board outline
+    millproject                the exact pcb2gcode configuration used
+    millproject_mask           … and the one of the solder-mask run
+    millproject_npth           … and of the NPTH run (holes separately)
+    cam/                       exported Gerber and drill files
 ```
+
+The numbers in front of the file names are the order of work: copper, solder
+mask openings, holes – after the mask, so no lacquer runs into them – and the
+outline last. With **Double-sided machining** they follow its order of work
+(see below), the pocket in the spoilboard (`<board>_pocket.ngc`) included.
 
 The extension is selectable in the **General** tab (`.ngc`, `.nc`, `.gcode`,
 `.tap`, `.cnc`, `.txt`); pcb2gcode writes `.ngc` and the plugin renames the
 files afterwards.
 
-Run the files in your G-code sender (Candle, UGS, bCNC, CNCjs …) and change
-tools in between. pcb2gcode's own autoleveller does not support GRBL; use the
+Run the files in your G-code sender (Candle, UGS, bCNC, CNCjs …) in the order
+of their numbers and change tools in between. pcb2gcode's own autoleveller does not support GRBL; use the
 height-map feature of your sender instead.
 
 ### GRBL notes
@@ -189,21 +193,23 @@ machining** (at the top of the tab **Double-sided**; command line
   (`ABLAUF.txt` in German):
 
 ```
-   blank larger than the board on the machine, X0/Y0 = lower-left corner of the board
-1. board_front.ngc       top side
-2. board_outline.ngc     cut the outline, top side up
-3. take off the board and the rest of the blank; from now on X0/Y0 = lower-left corner of the frame
-4. turn the board over left/right, into the frame, bottom side up; Z0 on the copper
-5. board_back.ngc        bottom side
-6. apply and cure the solder mask, board back into the frame (bottom side up)
-7. board_mask_back.ngc   solder mask bottom
-8. turn the board over – keep the origin
-9. board_mask_front.ngc  solder mask top
-10. board_drill.ngc      drill – after the solder mask
+- blank larger than the board on the machine, X0/Y0 = lower-left corner of the board
+01_board_front.ngc       top side
+02_board_outline.ngc     cut the outline, top side up
+- take off the board and the rest of the blank; from now on X0/Y0 = lower-left corner of the frame
+- turn the board over left/right, into the frame, bottom side up; Z0 on the copper
+03_board_back.ngc        bottom side
+- apply and cure the solder mask, board back into the frame (bottom side up)
+04_board_mask_back.ngc   solder mask bottom
+- turn the board over – keep the origin
+05_board_mask_front.ngc  solder mask top
+06_board_drill.ngc       drill – after the solder mask
 ```
 
-Without solder mask openings the holes are drilled right after the top side,
-before the outline (`board_front`, `board_drill`, `board_outline`, …). Untick
+The files are numbered in this order; lines starting with "-" are what you do
+in between. Without solder mask openings the holes are drilled right after
+the top side, before the outline (`01_board_front`, `02_board_drill`,
+`03_board_outline`, …). Untick
 **Cut board outline** if the blank already has its final size: it then goes
 into the frame (or pocket) right away and is milled on top there.
 
@@ -240,12 +246,12 @@ writes `<board>_pocket.ngc`.
 The order of work with a pocket:
 
 ```
-1. board_front.ngc       top side
-2. board_outline.ngc     cut the outline, top side up
-3. take off the board and the rest of the blank, Z0 on the spoilboard; X0/Y0 may be set anew
-4. board_pocket.ngc      mill the pocket
-5. turn the board over, into the pocket, pushed into the lower-left corner; Z0 on the copper
-6. board_back.ngc        bottom side
+01_board_front.ngc       top side
+02_board_outline.ngc     cut the outline, top side up
+- take off the board and the rest of the blank, Z0 on the spoilboard; X0/Y0 may be set anew
+03_board_pocket.ngc      mill the pocket
+- turn the board over, into the pocket, pushed into the lower-left corner; Z0 on the copper
+04_board_back.ngc        bottom side
 …
 ```
 

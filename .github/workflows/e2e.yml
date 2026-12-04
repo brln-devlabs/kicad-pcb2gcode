@@ -47,6 +47,13 @@ jobs:
           python3 -m kicad_pcb2gcode ../tests/e2e/rect.kicad_pcb --double-sided --pocket --sides both --lang en || true
           mkdir -p ../out/frame && cp -r ../tests/e2e/gcode/. ../out/frame/ && rm -rf ../tests/e2e/gcode
           rm -f ../tests/e2e/rect.pcb2gcode.json
+          # tiling: every file in one setup; only the files on the blank when double-sided
+          python3 -m kicad_pcb2gcode ../tests/e2e/rect.kicad_pcb --tiles 3x2 --lang en || true
+          mkdir -p ../out/tiles && cp -r ../tests/e2e/gcode/. ../out/tiles/ && rm -rf ../tests/e2e/gcode
+          rm -f ../tests/e2e/rect.pcb2gcode.json
+          python3 -m kicad_pcb2gcode ../tests/e2e/rect.kicad_pcb --tiles 3x2 --double-sided --sides both --lang en || true
+          mkdir -p ../out/tiles-frame && cp -r ../tests/e2e/gcode/. ../out/tiles-frame/ && rm -rf ../tests/e2e/gcode
+          rm -f ../tests/e2e/rect.pcb2gcode.json
           for board in rounded rect dense; do
             timeout 600 python3 -m kicad_pcb2gcode "../tests/e2e/$board.kicad_pcb" --lang en || true
             ls -l "../tests/e2e/gcode" || true
@@ -78,7 +85,13 @@ jobs:
           path: out/
       - name: G-code extents
         run: |
-          for d in out/rect out/frame out/rounded; do echo "== $d"; python3 tests/e2e/extents.py $d; grep -E "^(x-offset|y-offset|mirror-axis|zero-start|cut-side|drill-side)" $d/millproject; done
+          for d in out/rect out/frame out/tiles out/tiles-frame out/rounded; do echo "== $d"; python3 tests/e2e/extents.py $d; grep -E "^(x-offset|y-offset|mirror-axis|zero-start|cut-side|drill-side)" $d/millproject; done
+      - name: Tiling (extents against the untiled runs)
+        run: |
+          cd tests/e2e
+          python3 check_tiles.py ../../out/tiles ../../out/rect
+          python3 check_tiles.py ../../out/tiles-frame ../../out/frame front outline
+          cat ../../out/tiles-frame/STEPS.txt
       - name: Check the outputs
         run: |
           python3 - <<'PY'

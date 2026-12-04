@@ -757,3 +757,155 @@ def test_pocket_hints(board):
     log = []
     run_job(request(board, s), log.append)
     assert any("as deep as the board (1.6 mm) or deeper" in line for line in log)
+
+
+# -- tiling ------------------------------------------------------------------
+
+
+def tiled_settings(columns=3, rows=2, **general):
+    s = Settings()
+    s.tiles.columns, s.tiles.rows = columns, rows
+    for key, value in general.items():
+        setattr(s.general, key, value)
+    return s
+
+
+def cut_points(path):
+    """X/Y of the moves in a file written by the fake pcb2gcode ("G01 X1 Y1")."""
+    points = []
+    for line in open(path):
+        code = line.split("(")[0]
+        if code.startswith("G01 X"):
+            x, y = code.split()[1:3]
+            points.append((float(x[1:]), float(y[1:])))
+    return points
+
+
+def test_tiling_without_double_sided_machining_tiles_every_file(board):
+    log = []
+    result = run_job(request(board, tiled_settings()), log.append)
+    names = [os.path.basename(f) for f in result.files]
+    assert names == ["01_my_board_back.ngc", "02_my_board_mask_back.ngc", "03_my_board_mask_front.ngc",
+                     "04_my_board_drill.ngc", "05_my_board_outline.ngc"]
+    assert result.tiled == result.files
+    # fake outline 10 x 10 mm, default gap 5 mm: copies 15 mm apart, row by row, every other row backwards
+    assert cut_points(result.files[0])[:6] == [(1, 1), (16, 1), (31, 1), (31, 16), (16, 16), (1, 16)]
+    assert any("Tiling: 6 boards (3 x 2), 5 mm apart - panel 40.00 x 25.00 mm." in line for line in log)
+    assert "  01_my_board_back.ngc  (6 boards)" in log
+    text = open(result.files[0]).read()
+    assert text.startswith("( kicad-pcb2gcode tiles: 6 boards, 3 x 2, 15 x 15 mm apart )\n")
+    assert "G53 G0 Z-60" in text  # the start move is still added
+    assert not os.path.isfile(os.path.join(result.output_dir, "STEPS.txt"))
+
+
+def test_double_sided_tiling_covers_only_the_blank(board):
+    log = []
+    result = run_job(request(board, tiled_settings(double_sided=True, sides="both")), log.append)
+    names = [os.path.basename(f) for f in result.files]
+    assert names == ["01_my_board_front.ngc", "02_my_board_outline.ngc", "03_my_board_back.ngc",
+                     "04_my_board_mask_back.ngc", "05_my_board_mask_front.ngc", "06_my_board_drill.ngc"]
+    # with solder mask openings the holes are drilled at the end, board by board
+    assert [os.path.basename(f) for f in result.tiled] == ["01_my_board_front.ngc", "02_my_board_outline.ngc"]
+    for path in result.files[2:]:
+        assert len(cut_points(path)) == 2  # one board: both tools once
+    order = frame_order(result)
+    assert order[0] == ("- Blank larger than the panel of 6 boards (3 x 2, 40.00 x 25.00 mm) on the machine, top "
+                        "side up; X0/Y0 = lower-left corner of the lower-left board, Z0 on the copper.")
+    assert order[1] == "01_my_board_front.ngc  (top side - 6 boards)"
+    assert order[2] == "02_my_board_outline.ngc  (cut the outline, top side up - 6 boards)"
+    assert order[3] == ("- Take off the boards and the rest of the blank. From now on X0/Y0 = lower-left corner of "
+                        "the frame.")
+    assert order[4] == "- From here on every file is for one board: run it for each of the 6 boards in turn."
+    assert order[5].startswith("- Turn the board over left/right")
+    assert order[6] == "03_my_board_back.ngc  (bottom side)"
+    assert order[-1] == "06_my_board_drill.ngc  (drill - after the solder mask)"
+    assert any("the files milled on the blank have all copies" in line for line in log)
+
+
+def test_double_sided_tiling_without_solder_mask_tiles_the_holes_too(board):
+    s = tiled_settings(double_sided=True, sides="both")
+    s.mask.enabled = False
+    result = run_job(request(board, s), lambda line: None)
+    assert [os.path.basename(f) for f in result.tiled] == [
+        "01_my_board_front.ngc", "02_my_board_drill.ngc", "03_my_board_outline.ngc"]
+    order = [line for line in frame_order(result) if not line.startswith("- ")]
+    assert order == ["01_my_board_front.ngc  (top side - 6 boards)", "02_my_board_drill.ngc  (drill - 6 boards)",
+                     "03_my_board_outline.ngc  (cut the outline, top side up - 6 boards)",
+                     "04_my_board_back.ngc  (bottom side)"]
+
+
+def test_double_sided_tiling_with_pocket(board):
+    s = tiled_settings(double_sided=True, sides="both")
+    s.pocket.enabled = True
+    result = run_job(request(board, s), lambda line: None)
+    order = frame_order(result)
+    assert order[3].startswith("- Take off the boards and the rest of the blank. Set Z0 on the surface")
+    assert order[4].startswith("03_my_board_pocket.ngc  (mill the pocket into the spoilboard, 10.10 x 10.10 mm")
+    assert order[5].startswith("- From here on every file is for one board")
+    assert "my_board_pocket" not in " ".join(result.tiled)
+
+
+def test_double_sided_tiling_needs_the_outline_cut(board):
+    s = tiled_settings(double_sided=True, sides="both", export_outline=False)
+    log = []
+    result = run_job(request(board, s), log.append)
+    assert result.tiled == []
+    assert any("Without 'Cut board outline' the blank already has the board's size - no tiling" in line
+               for line in log)
+    assert not os.path.isdir(os.path.join(result.output_dir, "preview", "tiles"))
+
+
+def test_tiling_gap_smaller_than_the_outline_cutter_stops(board):
+    s = tiled_settings()
+    s.tiles.gap = 1.0  # cutter 1.5 mm
+    with pytest.raises(JobError) as err:
+        run_job(request(board, s), lambda line: None)
+    assert "the outline would cut into the neighbouring board" in str(err.value)
+    s.tiles.gap = 2.0
+    log = []
+    run_job(request(board, s), log.append)
+    assert any("may cut through the holding tabs. 3 mm (twice the outline cutter)" in line for line in log)
+    s.general.export_outline = False  # no outline cut: any gap goes
+    s.tiles.gap = 0.0
+    run_job(request(board, s), lambda line: None)
+
+
+def test_tiling_puts_the_board_corner_on_the_origin(board):
+    s = tiled_settings(zero_start=False)
+    result = run_job(request(board, s), lambda line: None)
+    millproject = open(result.millproject_path).read()
+    assert "x-offset=0" in millproject and "mirror-axis=5" in millproject
+
+
+def test_tiling_preview(board):
+    from kicad_pcb2gcode.preview import list_previews
+
+    result = run_job(request(board, tiled_settings()), lambda line: None)
+    entries = dict(list_previews(result.output_dir))
+    path = entries["Tiling (copies on the blank)"]
+    assert open(path).read().count('fill="#2e8b57"') == 6
+    labels = [label for label, _ in list_previews(result.output_dir)]
+    assert labels[-1] == "Tiling (copies on the blank)"
+
+
+def test_tiling_moves_up_to_the_safe_height_of_the_extra_options(board):
+    s = tiled_settings()
+    s.machine.extra_options = "zsafe=8"
+    result = run_job(request(board, s), lambda line: None)
+    assert "G00 Z8 (tile 2/6" in open(result.files[0]).read()
+
+
+def test_tiles_are_read_from_the_settings_file():
+    s = Settings.from_dict({"tiles": {"columns": "4", "rows": 2, "gap": 3}})
+    assert (s.tiles.columns, s.tiles.rows, s.tiles.gap, s.tiles.count) == (4, 2, 3.0, 8)
+    assert not Settings().tiles.enabled
+
+
+def test_tiles_on_the_command_line():
+    from kicad_pcb2gcode.__main__ import parse_args
+
+    args = parse_args(["b.kicad_pcb", "--tiles", "3x2", "--tile-gap", "4"])
+    assert args.tiles == (3, 2) and args.tile_gap == 4.0
+    assert parse_args(["b.kicad_pcb", "--tiles", "4"]).tiles == (4, 1)
+    with pytest.raises(SystemExit):
+        parse_args(["b.kicad_pcb", "--tiles", "0x2"])

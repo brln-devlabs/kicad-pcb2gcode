@@ -152,7 +152,8 @@ def placement_options(settings: Settings, box: Optional[Box]) -> List[Tuple[str,
     re-implements those formulas to check the alignment.)
     """
     g = settings.general
-    if not (g.zero_start or g.double_sided):  # double-sided machining needs the corner at X0/Y0
+    # double-sided machining and tiling need the corner at X0/Y0
+    if not (g.zero_start or g.double_sided or settings.tiles.enabled):
         return []
     if box is None:
         return [("zero-start", True)]
@@ -279,6 +280,16 @@ def extra_lines(settings: Settings) -> List[str]:
             line = line[2:]
         lines.append(line)
     return lines
+
+
+def extra_option(settings: Settings, key: str) -> Optional[str]:
+    """Value the extra options give ``key``, or None."""
+    value = None
+    for line in extra_lines(settings):
+        name, text = _split_option(line)
+        if name == key:
+            value = text
+    return value
 
 
 def _split_option(line: str) -> Tuple[str, str]:

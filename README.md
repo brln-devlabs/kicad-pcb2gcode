@@ -64,6 +64,7 @@ Open a board, press the toolbar button, check the settings, press
 * **General** – which copper sides to mill (automatic, top, bottom, both),
   drilling and outline on/off, output folder, origin, safe and tool-change
   heights, path to pcb2gcode.
+* **Tiling** – several copies of the board on one blank, see below.
 * **Double-sided** – double-sided machining, direction of turning over and
   pocket in the spoilboard, see below.
 * **Isolation** – available mill diameters (the width your tool cuts at the
@@ -266,6 +267,56 @@ wall. The log points this out (with the thickness from the board). Remedy:
 set X0/Y0 for the pocket anew, beside the groove, cut the outline only just
 through the board (e.g. −1.8 mm) or make the pocket deeper.
 
+### Tiling
+
+Several copies of the board on one blank: tab **Tiling**, **Columns** (side
+by side, X) and **Rows** (one above the other, Y); command line
+`--tiles 3x2`. One column and one row means no tiling.
+
+* Copy 1 stays where the board is, its lower-left corner on X0/Y0 (tiling
+  implies **Board corner at X0/Y0**). The others follow to the right and to
+  the top, the outline rectangle plus the **Gap between the boards** apart
+  (5 mm edge to edge by default; `--tile-gap`).
+* **Which files:** without double-sided machining every file – copper,
+  solder mask, holes and outline. A bottom side is mirrored about the centre
+  line of the whole panel: turn the panel over, not each board. With
+  **Double-sided machining** only what is milled on the blank: top side,
+  outline and – without solder mask openings – the holes. After the outline
+  the boards come off one by one; bottom side, solder mask, the holes drilled
+  after the mask and the pocket are for one board and run once per board.
+  The order of work says so. Without **Cut board outline** (a blank of the
+  final size) double-sided machining does not tile.
+* The plugin repeats the moves in the finished G-code itself. pcb2gcode's
+  own `tile-x`/`tile-y` place the copies one bounding box apart, and that box
+  differs between the copper, solder mask and NPTH runs; nor can the gap be
+  chosen. All copies are milled with one tool before the next tool change,
+  so a file has no more tool changes than before. The copies go row by row,
+  every other row backwards; between two copies the tool goes up to the safe
+  height. A tiled file starts with a line like
+  `( kicad-pcb2gcode tiles: 6 boards, 3 x 2, 45 x 35 mm apart )`, and every
+  copy with a comment.
+* The gap must be at least the outline cutter diameter, otherwise the outline
+  would cut into the neighbouring board and the job stops. Below twice the
+  diameter the grooves of neighbouring boards run into each other and can cut
+  through the holding tabs; the log points this out.
+* The preview shows the copies on the blank (**Tiling**), with the groove of
+  the outline cutter around each.
+
+<img src="docs/images/dialog-tiles-en.png" width="60%" alt="Tiling tab with the double-sided order of work in the log">
+
+Double-sided with tiling:
+
+```
+- Blank larger than the panel of 6 boards (3 x 2, 130.00 x 65.00 mm) on the machine, ...
+01_board_front.ngc       top side - 6 boards
+02_board_outline.ngc     cut the outline, top side up - 6 boards
+- Take off the boards and the rest of the blank. From now on X0/Y0 = lower-left corner of the frame.
+- From here on every file is for one board: run it for each of the 6 boards in turn.
+03_board_back.ngc        bottom side
+…
+06_board_drill.ngc       drill - after the solder mask
+```
+
 ### Solder mask
 
 With **Mill solder mask openings** (default) the plugin also exports `F.Mask`
@@ -313,6 +364,7 @@ The same pipeline runs without KiCad on a saved board:
 cd kicad-pcb2gcode/plugin
 python -m kicad_pcb2gcode path/to/board.kicad_pcb [--sides back] [--no-outline] [--gui]
 python -m kicad_pcb2gcode path/to/board.kicad_pcb --pocket   # double-sided machining with a pocket in the spoilboard
+python -m kicad_pcb2gcode path/to/board.kicad_pcb --tiles 3x2 --tile-gap 5   # 6 copies on one blank
 ```
 
 `python -m kicad_pcb2gcode --help` lists all options.
@@ -360,7 +412,8 @@ python scripts/flip_frame_svg.py   # redraw the double-sided sketch
 
 The code lives in `plugin/kicad_pcb2gcode/`: `settings` (model and JSON),
 `millproject` (pcb2gcode configuration), `export` (kicad-cli commands),
-`job` (pipeline), `pocket` (pocket in the spoilboard), `kicad_bridge` (IPC API),
+`job` (pipeline), `pocket` (pocket in the spoilboard), `tiling` (copies of the
+board on one blank), `kicad_bridge` (IPC API),
 `gui` (wxPython window), `single_instance` (one window per board),
 `vector` (preview paths prepared for fast redrawing).
 

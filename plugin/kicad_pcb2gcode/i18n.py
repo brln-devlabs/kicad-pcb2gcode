@@ -92,6 +92,15 @@ PROBLEMS = {
                                "Überlappung: Prozentwert unter 100 (z. B. 40%) oder eine Länge unter dem "
                                "Fräserdurchmesser (z. B. 1mm)."),
     "pocket_too_small": ("The end mill is wider than the pocket.", "Der Fräser ist breiter als die Tasche."),
+    "tiles_range": ("Tiling: columns and rows must be whole numbers from 1.",
+                    "Kacheln: Spalten und Reihen müssen ganze Zahlen ab 1 sein."),
+    "tiles_gap_range": ("Tiling: the gap must not be negative.", "Kacheln: Der Abstand darf nicht negativ sein."),
+    "tiles_need_outline": ("Tiling needs a board outline on Edge.Cuts: it gives the size of each copy.",
+                           "Kacheln brauchen eine Platinenkontur auf Edge.Cuts: Sie gibt die Größe jeder Kopie vor."),
+    "tiles_gap_small": ("Tiling: the gap is smaller than the outline cutter - the outline would cut into the "
+                        "neighbouring board.",
+                        "Kacheln: Der Abstand ist kleiner als der Konturfräser - die Kontur würde in die "
+                        "Nachbarplatine fräsen."),
     "bridges_invalid": ("Tabs need a positive width and a height between the cut depth and zero.",
                         "Haltestege brauchen eine positive Breite und eine Höhe zwischen Konturtiefe und null."),
 }

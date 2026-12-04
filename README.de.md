@@ -65,6 +65,7 @@ Board öffnen, Toolbar-Button drücken, Einstellungen prüfen,
 * **Allgemein** – welche Kupferseiten gefräst werden (automatisch, oben,
   unten, beide), Bohren und Kontur an/aus, Ausgabeordner, Nullpunkt,
   Sicherheits- und Werkzeugwechselhöhe, Pfad zu pcb2gcode.
+* **Kacheln** – mehrere Kopien der Platine auf einem Rohling, siehe unten.
 * **Doppelseitig** – doppelseitige Bearbeitung, Wenderichtung und Tasche in
   der Opferplatte, siehe unten.
 * **Isolation** – verfügbare Fräserdurchmesser (die Breite, die dein
@@ -281,6 +282,58 @@ einer 1 mm tiefen Tasche bliebe kaum Wand. Das Protokoll weist darauf hin
 neben der Nut, die Kontur nur knapp durch die Platine fräsen (z. B.
 −1,8 mm) oder die Tasche tiefer machen.
 
+### Kacheln
+
+Mehrere Kopien der Platine auf einem Rohling: Reiter **Kacheln**, **Spalten**
+(nebeneinander, X) und **Reihen** (übereinander, Y); Kommandozeile
+`--tiles 3x2`. Eine Spalte und eine Reihe heißt: keine Kacheln.
+
+* Kopie 1 bleibt, wo die Platine liegt, mit der linken unteren Ecke auf
+  X0/Y0 (Kacheln schließen **Platinenecke auf X0/Y0** ein). Die anderen
+  folgen nach rechts und nach oben, im Abstand des Kontur-Rechtecks plus
+  **Abstand zwischen den Platinen** (Voreinstellung 5 mm von Kante zu Kante;
+  `--tile-gap`).
+* **Welche Dateien:** Ohne doppelseitige Bearbeitung jede Datei – Kupfer,
+  Lötstopp, Bohrungen und Kontur. Eine Unterseite wird um die Mittelachse des
+  ganzen Nutzens gespiegelt: den Nutzen wenden, nicht jede Platine. Mit
+  **Doppelseitige Bearbeitung** nur, was im Rohling gefräst wird: Oberseite,
+  Kontur und – ohne Lötstopp-Öffnungen – die Bohrungen. Nach der Kontur
+  werden die Platinen einzeln weiterbearbeitet; Unterseite, Lötstopp, die
+  nach dem Lötstopp gebohrten Löcher und die Tasche gelten für eine Platine
+  und laufen einmal pro Platine. Das steht so im Ablauf. Ohne **Kontur
+  ausfräsen** (Rohling schon in Endgröße) wird doppelseitig nicht gekachelt.
+* Das Plugin wiederholt die Bewegungen im fertigen G-Code selbst. pcb2gcodes
+  eigenes `tile-x`/`tile-y` setzt die Kopien im Abstand eines umschließenden
+  Rechtecks, und das ist bei Kupfer-, Lötstopp- und NPTH-Lauf verschieden;
+  einen Abstand kann man dort auch nicht wählen. Mit einem Werkzeug werden
+  alle Kopien gefräst, bevor das nächste kommt – eine Datei hat also nicht
+  mehr Werkzeugwechsel als vorher. Die Kopien laufen reihenweise, jede zweite
+  Reihe rückwärts; zwischen zwei Kopien fährt das Werkzeug auf
+  Sicherheitshöhe. Eine gekachelte Datei beginnt mit einer Zeile wie
+  `( kicad-pcb2gcode tiles: 6 boards, 3 x 2, 45 x 35 mm apart )`, jede Kopie
+  mit einem Kommentar.
+* Der Abstand muss mindestens der Durchmesser des Konturfräsers sein, sonst
+  fräst die Kontur in die Nachbarplatine, und der Lauf bricht ab. Unter dem
+  doppelten Durchmesser laufen die Nuten benachbarter Platinen ineinander und
+  können die Haltestege durchtrennen; das Protokoll weist darauf hin.
+* Die Vorschau zeigt die Kopien auf dem Rohling (**Kacheln**), mit der Nut
+  des Konturfräsers um jede.
+
+<img src="docs/images/dialog-tiles-de.png" width="60%" alt="Reiter Kacheln mit dem doppelseitigen Ablauf im Protokoll">
+
+Doppelseitig mit Kacheln:
+
+```
+- Rohling, größer als der Nutzen aus 6 Platinen (3 x 2, 130.00 x 65.00 mm), auf der Maschine, …
+01_board_front.ngc       Oberseite - 6 Platinen
+02_board_outline.ngc     Kontur ausfräsen, Oberseite oben - 6 Platinen
+- Platinen und Rohlingsrest abnehmen. Ab jetzt X0/Y0 = linke untere Rahmenecke.
+- Ab hier gilt jede Datei für eine Platine: nacheinander für jede der 6 Platinen ausführen.
+03_board_back.ngc        Unterseite
+…
+06_board_drill.ngc       bohren - nach dem Lötstopp
+```
+
 ### Lötstopp
 
 Mit **Lötstopp-Öffnungen fräsen** (Voreinstellung) exportiert das Plugin auch
@@ -329,6 +382,7 @@ Dieselbe Verarbeitung läuft ohne KiCad auf einem gespeicherten Board:
 cd kicad-pcb2gcode/plugin
 python -m kicad_pcb2gcode pfad/zum/board.kicad_pcb [--sides back] [--no-outline] [--gui]
 python -m kicad_pcb2gcode pfad/zum/board.kicad_pcb --pocket   # doppelseitig, mit Tasche in der Opferplatte
+python -m kicad_pcb2gcode pfad/zum/board.kicad_pcb --tiles 3x2 --tile-gap 5   # 6 Kopien auf einem Rohling
 ```
 
 `python -m kicad_pcb2gcode --help` zeigt alle Optionen.
@@ -378,7 +432,8 @@ python scripts/flip_frame_svg.py   # Skizze der doppelseitigen Bearbeitung neu z
 
 Der Code liegt in `plugin/kicad_pcb2gcode/`: `settings` (Modell und JSON),
 `millproject` (pcb2gcode-Konfiguration), `export` (kicad-cli-Befehle),
-`job` (Ablauf), `pocket` (Tasche in der Opferplatte), `kicad_bridge` (IPC-API),
+`job` (Ablauf), `pocket` (Tasche in der Opferplatte), `tiling` (Kopien der
+Platine auf einem Rohling), `kicad_bridge` (IPC-API),
 `gui` (wxPython-Fenster), `single_instance` (ein Fenster pro Board),
 `vector` (Vorschau-Pfade, vorbereitet für schnelles Neuzeichnen).
 

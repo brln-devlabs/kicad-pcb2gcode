@@ -83,6 +83,26 @@ PAGES: List[Tuple[Tuple[str, str], List[Row]]] = [
         Field("general", "zsafe", ("Safe height", "Sicherheitshöhe"), "float", "mm"),
         Field("general", "zchange", ("Tool change height", "Werkzeugwechselhöhe"), "float", "mm"),
     ]),
+    (("Tiling", "Kacheln"), [
+        Heading(("Several boards on one blank", "Mehrere Platinen auf einem Rohling")),
+        Field("tiles", "columns", ("Columns (side by side, X)", "Spalten (nebeneinander, X)"), "int",
+              tip=("Copies of the board next to each other. 1 column and 1 row = no tiling. Without "
+                   "double-sided machining every file is tiled. With double-sided machining only what is "
+                   "milled on the blank: top side, outline and - without solder mask openings - the holes; "
+                   "after the boards are cut out every file is for one board.",
+                   "Kopien der Platine nebeneinander. 1 Spalte und 1 Reihe = keine Kacheln. Ohne "
+                   "doppelseitige Bearbeitung wird jede Datei gekachelt. Mit doppelseitiger Bearbeitung nur, "
+                   "was im Rohling gefräst wird: Oberseite, Kontur und - ohne Lötstopp-Öffnungen - die "
+                   "Bohrungen; nach dem Ausschneiden gilt jede Datei für eine Platine.")),
+        Field("tiles", "rows", ("Rows (one above the other, Y)", "Reihen (übereinander, Y)"), "int",
+              tip=("Copies of the board above each other.", "Kopien der Platine übereinander.")),
+        Field("tiles", "gap", ("Gap between the boards", "Abstand zwischen den Platinen"), "float", "mm",
+              tip=("From board edge to board edge. At least twice the outline cutter diameter, so the "
+                   "grooves of neighbouring boards keep a web between them and do not cut through the tabs.",
+                   "Von Platinenkante zu Platinenkante. Mindestens der doppelte Konturfräser-Durchmesser, "
+                   "damit zwischen den Nuten benachbarter Platinen ein Steg bleibt und sie die Haltestege "
+                   "nicht durchtrennen.")),
+    ]),
     (("Double-sided", "Doppelseitig"), [
         Field("general", "double_sided", ("Double-sided machining", "Doppelseitige Bearbeitung"), "bool",
               tip=("Top side, holes and outline are milled from the top on a blank larger than the board, with "

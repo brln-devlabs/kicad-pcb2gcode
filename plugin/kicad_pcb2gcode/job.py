@@ -23,7 +23,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
-from . import gerber, pocket, preview
+from . import gerber, pocket, preview, tiling
 from .boardfile import board_thickness, copper_zone_clearances, inner_copper_layers, read_board, special_via_kinds
 from .export import (
     COPPER_LAYERS,
@@ -36,7 +36,7 @@ from .export import (
     split_separate_drill_files,
 )
 from .i18n import problem_text, tr
-from .millproject import Inputs, mask_settings, mill_diameters, render, validate
+from .millproject import Inputs, extra_option, mask_settings, mill_diameters, render, validate
 from .settings import PocketSettings, Settings
 from .tools import fmt
 
@@ -69,6 +69,7 @@ class JobResult:
     millproject_path: str = ""
     mask_inputs: Optional[Inputs] = None
     npth_inputs: Optional[Inputs] = None
+    tiled: List[str] = field(default_factory=list)  # files with all copies of the board (tiling)
 
 
 def _popen_kwargs() -> dict:
@@ -295,9 +296,9 @@ def prepare_inputs(req: JobRequest, log: Log) -> "tuple[Inputs, str, Dict[str, O
         inputs.back = _rel(copper["back"], out)
 
     g = s.general
-    if g.export_outline or g.zero_start or g.double_sided:
+    if g.export_outline or g.zero_start or g.double_sided or s.tiles.enabled:
         # Also needed when the outline is not cut: its rectangle defines the
-        # origin and the flip axis.
+        # origin, the flip axis and the size of each copy when tiling.
         target = os.path.join(cam_dir, "outline.gbr")
         log(tr("Exporting {} ...", "Exportiere {} ...").format(OUTLINE_LAYER))
         export_layer(req, OUTLINE_LAYER, target, log)
@@ -388,13 +389,44 @@ def _job_name(path: str) -> str:
 HOLE_JOBS = ("drill", "milldrill", "npth_drill", "npth_milldrill")
 
 
+def holes_after_mask(jobs: Set[str]) -> bool:
+    """Double-sided machining drills after the solder mask when there is one,
+    so no lacquer runs into the holes - at the very end, board by board."""
+    return any(job in jobs for job in ("mask_front", "mask_back"))
+
+
+def blank_jobs(jobs: Set[str]) -> Set[str]:
+    """Double-sided machining: the jobs milled on the blank, before the board
+    is cut out - top side, outline and the holes unless they come after the
+    solder mask. Without an outline the blank already has the board's size
+    and goes into the frame or pocket right away: nothing is milled on a
+    larger blank."""
+    if "outline" not in jobs:
+        return set()
+    on_blank = {"front", "outline"}
+    if not holes_after_mask(jobs):
+        on_blank.update(HOLE_JOBS)
+    return on_blank & set(jobs)
+
+
+def tiled_jobs(jobs: Set[str], settings: Settings) -> Set[str]:
+    """The jobs whose files get all copies of the board: every one without
+    double-sided machining, only those on the blank with it."""
+    if not settings.tiles.enabled:
+        return set()
+    if settings.general.double_sided:
+        return blank_jobs(jobs)
+    return set(jobs) - {"pocket"}
+
+
 # A step of the order of work: (job, label) runs a G-code file, (None, text)
 # is something the operator does.
 Step = Tuple[Optional[str], str]
 
 
 def frame_plan(jobs: Set[str], inputs: Inputs, flip_axis: str,
-               pocket_settings: Optional[PocketSettings] = None) -> List[Step]:
+               pocket_settings: Optional[PocketSettings] = None,
+               layout: Optional[tiling.Layout] = None) -> List[Step]:
     """The order of work for double-sided machining, given the jobs that
     have a G-code file ("front", "drill", "mask_back" ...).
 
@@ -410,7 +442,10 @@ def frame_plan(jobs: Set[str], inputs: Inputs, flip_axis: str,
     back in with the side up that came off the machine, those openings are
     milled, the board is turned over and the other side follows. When there
     are solder mask openings, the holes are drilled at the very end, after
-    the mask, top side up."""
+    the mask, top side up.
+
+    With tiling (``layout``) the jobs on the blank cover all copies of the
+    board; after they are cut out every file is for one board."""
     box = inputs.board_box
     size = "{:.2f} x {:.2f} mm".format(box.width, box.height) if box else "?"
     flip = (tr("left/right (about the vertical centre line)", "links/rechts (um die senkrechte Mittelachse)")
@@ -420,7 +455,8 @@ def frame_plan(jobs: Set[str], inputs: Inputs, flip_axis: str,
     in_pocket = "pocket" in jobs
     masks = [job for job in ("mask_front", "mask_back") if job in jobs]
     holes = [job for job in HOLE_JOBS if job in jobs]
-    holes_last = bool(masks)  # no lacquer in the holes: drill after the solder mask
+    holes_last = holes_after_mask(jobs)  # no lacquer in the holes: drill after the solder mask
+    tiled = blank_jobs(jobs) if layout is not None and layout.count > 1 else set()
     split = "npth_drill" in jobs or "npth_milldrill" in jobs
     hole_labels = {"drill": tr("drill PTH", "bohren PTH") if split else tr("drill", "bohren"),
                    "milldrill": tr("mill holes PTH", "Löcher fräsen PTH") if split else tr("mill holes", "Löcher fräsen"),
@@ -431,6 +467,8 @@ def frame_plan(jobs: Set[str], inputs: Inputs, flip_axis: str,
     state = {"up": "front", "held": False}  # side facing up; board in the frame or pocket
 
     def run(job: str, label: str) -> None:
+        if job in tiled:
+            label += tr(" - {} boards", " - {} Platinen").format(layout.count)
         steps.append((job, label))
 
     def do(text: str) -> None:
@@ -469,11 +507,23 @@ def frame_plan(jobs: Set[str], inputs: Inputs, flip_axis: str,
         do(prefix + text if prefix else text[0].upper() + text[1:])
         state.update(up=side, held=True)
 
+    if tiled:
+        take_off = tr("Take off the boards and the rest of the blank.", "Platinen und Rohlingsrest abnehmen.")
+    else:
+        take_off = tr("Take off the board and the rest of the blank.", "Platine und Rohlingsrest abnehmen.")
+
     if "outline" in jobs:
-        do(tr("Blank larger than the board ({}) on the machine, top side up; X0/Y0 = lower-left corner of the "
-              "board, Z0 on the copper.",
-              "Rohling, größer als die Platine ({}), auf der Maschine, Oberseite oben; X0/Y0 = linke untere Ecke "
-              "der Platine, Z0 auf dem Kupfer.").format(size))
+        if tiled:
+            do(tr("Blank larger than the panel of {} boards ({} x {}, {:.2f} x {:.2f} mm) on the machine, top side "
+                  "up; X0/Y0 = lower-left corner of the lower-left board, Z0 on the copper.",
+                  "Rohling, größer als der Nutzen aus {} Platinen ({} x {}, {:.2f} x {:.2f} mm), auf der Maschine, "
+                  "Oberseite oben; X0/Y0 = linke untere Ecke der linken unteren Platine, Z0 auf dem Kupfer.")
+               .format(layout.count, layout.columns, layout.rows, layout.width, layout.height))
+        else:
+            do(tr("Blank larger than the board ({}) on the machine, top side up; X0/Y0 = lower-left corner of the "
+                  "board, Z0 on the copper.",
+                  "Rohling, größer als die Platine ({}), auf der Maschine, Oberseite oben; X0/Y0 = linke untere "
+                  "Ecke der Platine, Z0 auf dem Kupfer.").format(size))
         if "front" in jobs:
             run("front", tr("top side", "Oberseite"))
         if not holes_last:
@@ -483,17 +533,20 @@ def frame_plan(jobs: Set[str], inputs: Inputs, flip_axis: str,
             p = pocket_settings or PocketSettings()
             pocket_size = ("{:.2f} x {:.2f} mm".format(box.width + p.clearance, box.height + p.clearance)
                            if box else "?")
-            do(tr(
-                "Take off the board and the rest of the blank. Set Z0 on the surface of the spoilboard. X0/Y0 may "
-                "be set anew, at the lower-left corner of the pocket (e.g. beside the groove of the outline).",
-                "Platine und Rohlingsrest abnehmen. Z0 auf die Oberfläche der Opferplatte setzen. X0/Y0 darf neu "
-                "gesetzt werden, auf die linke untere Ecke der Tasche (z. B. neben der Nut der Kontur)."))
+            do(take_off + " " + tr(
+                "Set Z0 on the surface of the spoilboard. X0/Y0 may be set anew, at the lower-left corner of the "
+                "pocket (e.g. beside the groove of the outline).",
+                "Z0 auf die Oberfläche der Opferplatte setzen. X0/Y0 darf neu gesetzt werden, auf die linke untere "
+                "Ecke der Tasche (z. B. neben der Nut der Kontur)."))
             run("pocket", tr("mill the pocket into the spoilboard, {}, {} mm deep",
                              "Tasche in die Opferplatte fräsen, {}, {} mm tief").format(pocket_size, fmt(abs(p.zcut))))
         elif "back" in jobs or masks or (holes and holes_last):
-            do(tr("Take off the board and the rest of the blank. From now on X0/Y0 = lower-left corner of the "
-                  "frame.",
-                  "Platine und Rohlingsrest abnehmen. Ab jetzt X0/Y0 = linke untere Rahmenecke."))
+            do(take_off + " " + tr("From now on X0/Y0 = lower-left corner of the frame.",
+                                   "Ab jetzt X0/Y0 = linke untere Rahmenecke."))
+        if tiled and ("back" in jobs or masks or (holes and holes_last)):
+            do(tr("From here on every file is for one board: run it for each of the {} boards in turn.",
+                  "Ab hier gilt jede Datei für eine Platine: nacheinander für jede der {} Platinen ausführen.")
+               .format(layout.count))
         if "back" in jobs:
             put_in("back")
             steps[-1] = (None, steps[-1][1] + " " + tr("Set Z0 on the copper.", "Z0 auf das Kupfer setzen."))
@@ -555,12 +608,13 @@ def frame_plan(jobs: Set[str], inputs: Inputs, flip_axis: str,
 
 
 def frame_steps(files: List[str], inputs: Inputs, flip_axis: str,
-                pocket_settings: Optional[PocketSettings] = None) -> List[str]:
+                pocket_settings: Optional[PocketSettings] = None,
+                layout: Optional[tiling.Layout] = None) -> List[str]:
     """Operator instructions for double-sided machining: the G-code files
     (numbered in this order) and, marked with "-", what to do in between."""
     by_job = {_job_name(path): os.path.basename(path) for path in files}
     lines = [tr("Double-sided - order of work:", "Doppelseitig - Ablauf:")]
-    for job, text in frame_plan(set(by_job), inputs, flip_axis, pocket_settings):
+    for job, text in frame_plan(set(by_job), inputs, flip_axis, pocket_settings, layout):
         lines.append("  {}  ({})".format(by_job[job], text) if job else "  - " + text)
     return lines
 
@@ -604,6 +658,72 @@ def number_outputs(files: List[str], order: List[str]) -> List[str]:
 
 
 POCKET_PREVIEW_RUN = "pocket"
+TILES_PREVIEW_RUN = "tiles"
+
+
+def tile_zsafe(settings: Settings) -> float:
+    """Height for the move from one copy to the next: the safe height, or the
+    one the extra options give pcb2gcode if that is higher."""
+    zsafe = settings.general.zsafe
+    text = extra_option(settings, "zsafe")
+    if text:
+        try:
+            zsafe = max(zsafe, float(text.strip().lower().rstrip("m").strip()))
+        except ValueError:
+            pass
+    return zsafe
+
+
+def tile_hints(req: JobRequest, inputs: Inputs, log: Log) -> None:
+    s = req.settings
+    if s.general.double_sided and not inputs.outline:
+        log(tr("Note: double-sided machining tiles only on a blank the boards are cut out of. Without "
+               "'Cut board outline' the blank already has the board's size - no tiling.",
+               "Hinweis: Doppelseitig wird nur in einem Rohling gekachelt, aus dem die Platinen ausgefräst "
+               "werden. Ohne „Kontur ausfräsen“ hat der Rohling schon Platinengröße - keine Kacheln."))
+        return
+    cutter = s.outline.cutter_diameter
+    if inputs.outline and s.tiles.gap < 2 * cutter:
+        log(tr("Note: with a gap of {} mm the grooves of neighbouring boards run into each other and may cut "
+               "through the holding tabs. {} mm (twice the outline cutter) keep a web between them.",
+               "Hinweis: Bei {} mm Abstand laufen die Nuten benachbarter Platinen ineinander und können die "
+               "Haltestege durchtrennen. {} mm (doppelter Konturfräser) lassen einen Steg dazwischen.")
+            .format(fmt_mm(s.tiles.gap), fmt_mm(2 * cutter)))
+
+
+def write_tiles_preview(req: JobRequest, layout: tiling.Layout, outline_tiled: bool) -> None:
+    image_dir = os.path.join(preview.preview_root(req.output_dir), TILES_PREVIEW_RUN)
+    os.makedirs(image_dir, exist_ok=True)
+    cutter = req.settings.outline.cutter_diameter if outline_tiled else None
+    with open(os.path.join(image_dir, "processed_tiles.svg"), "w", encoding="utf-8") as fh:
+        fh.write(tiling.render_svg(layout, cutter))
+
+
+def tile_outputs(req: JobRequest, files: List[str], layout: tiling.Layout, log: Log) -> Set[str]:
+    """Repeat the milling of every file that gets all copies; returns their jobs."""
+    s = req.settings
+    wanted = tiled_jobs({_job_name(path) for path in files}, s)
+    if not wanted:
+        return wanted
+    zsafe = tile_zsafe(s)
+    for path in files:
+        if _job_name(path) not in wanted:
+            continue
+        try:
+            tiling.tile_file(path, layout, zsafe)
+        except (tiling.TileError, OSError) as exc:
+            raise JobError(tr("Cannot tile {}: {}", "Kann {} nicht kacheln: {}").format(
+                os.path.basename(path), exc)) from exc
+    write_tiles_preview(req, layout, "outline" in wanted)
+    log(tr("Tiling: {} boards ({} x {}), {} mm apart - panel {:.2f} x {:.2f} mm.",
+           "Kacheln: {} Platinen ({} x {}), {} mm Abstand - Nutzen {:.2f} x {:.2f} mm.").format(
+        layout.count, layout.columns, layout.rows, fmt_mm(layout.gap), layout.width, layout.height))
+    if s.general.double_sided:
+        log(tr("Double-sided: the files milled on the blank have all copies; after the boards are cut out every "
+               "file is for one board.",
+               "Doppelseitig: Die Dateien im Rohling enthalten alle Kopien; nach dem Ausfräsen gilt jede Datei "
+               "für eine Platine."))
+    return wanted
 
 
 def pocket_hints(req: JobRequest, inputs: Inputs, log: Log) -> None:
@@ -834,10 +954,18 @@ def run_job(req: JobRequest, log: Log = print) -> JobResult:
         lines += [label + problem_text(p) for p in validate(settings, run_inputs)]
     if with_pocket:
         lines += [tr("Pocket: ", "Tasche: ") + problem_text(p) for p in pocket.validate(s, box.width, box.height)]
+    t = s.tiles
+    lines += [problem_text(p) for p in tiling.validate(t.columns, t.rows, t.gap, box is not None,
+                                                       bool(inputs.outline), s.outline.cutter_diameter)]
     if lines:
         raise JobError("\n".join(lines))
     if with_pocket:
         pocket_hints(req, inputs, log)
+    layout = None
+    if t.enabled and box is not None:
+        layout = tiling.Layout(t.columns, t.rows, box.width, box.height, t.gap)
+    if layout is not None:
+        tile_hints(req, inputs, log)
 
     if inputs.mills:
         log(tr("Mill diameters: {} mm", "Fräserdurchmesser: {} mm").format(
@@ -870,6 +998,7 @@ def run_job(req: JobRequest, log: Log = print) -> JobResult:
 
     files = sorted(glob.glob(os.path.join(req.output_dir, "*.ngc")))
     files = rename_outputs(files, req.settings.general.file_extension)
+    tiled = tile_outputs(req, files, layout, log) if layout is not None else set()
     files = number_outputs(files, work_order(files, req.settings, inputs))
     if req.settings.machine.skip_first_pause:
         removed = sum(remove_first_pause(path) for path in files)
@@ -887,9 +1016,11 @@ def run_job(req: JobRequest, log: Log = print) -> JobResult:
         raise JobError(tr("pcb2gcode finished but wrote no G-code.", "pcb2gcode lief durch, hat aber keinen G-Code geschrieben."))
     log(tr("Done. G-code files:", "Fertig. G-Code-Dateien:"))
     for path in files:
-        log("  " + os.path.basename(path))
+        copies = tr("  ({} boards)", "  ({} Platinen)").format(layout.count) if _job_name(path) in tiled else ""
+        log("  " + os.path.basename(path) + copies)
     if req.settings.general.double_sided:
-        steps = frame_steps(files, inputs, req.settings.general.flip_axis, req.settings.pocket)
+        steps = frame_steps(files, inputs, req.settings.general.flip_axis, req.settings.pocket,
+                            layout if tiled else None)
         log("")
         for line in steps:
             log(line)
@@ -899,4 +1030,5 @@ def run_job(req: JobRequest, log: Log = print) -> JobResult:
         except OSError:
             pass
     return JobResult(output_dir=req.output_dir, sides=sides, inputs=inputs, files=files,
-                     millproject_path=millproject_path, mask_inputs=extra["mask"], npth_inputs=extra["npth"])
+                     millproject_path=millproject_path, mask_inputs=extra["mask"], npth_inputs=extra["npth"],
+                     tiled=[path for path in files if _job_name(path) in tiled])

@@ -5,7 +5,7 @@ Layout of the output folder (``<project>/gcode`` by default)::
     gcode/
       millproject          configuration handed to pcb2gcode
       <name>_front.ngc     … G-code written by pcb2gcode
-      <name>_pocket.ngc    pocket in the spoilboard (flip frame; written by the plugin)
+      <name>_pocket.ngc    pocket in the spoilboard (double-sided; written by the plugin)
       cam/                 intermediate files
         front.gbr back.gbr outline.gbr drill.drl
         <name>.kicad_pcb   copy of the open board (when exported from KiCad)
@@ -295,7 +295,7 @@ def prepare_inputs(req: JobRequest, log: Log) -> "tuple[Inputs, str, Dict[str, O
         inputs.back = _rel(copper["back"], out)
 
     g = s.general
-    if g.export_outline or g.zero_start or g.frame_mode:
+    if g.export_outline or g.zero_start or g.double_sided:
         # Also needed when the outline is not cut: its rectangle defines the
         # origin and the flip axis.
         target = os.path.join(cam_dir, "outline.gbr")
@@ -311,7 +311,7 @@ def prepare_inputs(req: JobRequest, log: Log) -> "tuple[Inputs, str, Dict[str, O
             else:
                 log(tr("No board outline on Edge.Cuts - skipping outline.",
                        "Keine Platinenkontur auf Edge.Cuts - Kontur wird übersprungen."))
-        if box is None and g.zero_start and not g.frame_mode:
+        if box is None and g.zero_start and not g.double_sided:
             log(tr("No board outline: pcb2gcode places the origin itself (with a margin), "
                    "a bottom side is mirrored into negative X.",
                    "Keine Platinenkontur: pcb2gcode legt den Nullpunkt selbst fest (mit Rand), "
@@ -358,12 +358,20 @@ def prepare_inputs(req: JobRequest, log: Log) -> "tuple[Inputs, str, Dict[str, O
         if not mask_inputs.mills:
             mask_inputs = None
 
-    if g.frame_mode and inputs.outline:
-        # The outline comes first: the board is cut out of the blank, from the
-        # top, before it goes into the frame.
+    if g.double_sided and inputs.outline:
+        # The board is cut out of the blank from the top, before it is turned
+        # over into the frame or the pocket.
         inputs.cut_side = "front"
-        log(tr("Flip frame: the outline is cut first, from the top, before the board goes into the frame.",
-               "Wenderahmen: Die Kontur wird zuerst von oben gefräst, bevor die Platine in den Rahmen kommt."))
+        if s.pocket.enabled:
+            log(tr("Double-sided: the outline is cut from the top, out of the blank, before the board is turned "
+                   "over into the pocket.",
+                   "Doppelseitig: Die Kontur wird von oben aus dem Rohling gefräst, bevor die Platine gewendet in "
+                   "die Tasche kommt."))
+        else:
+            log(tr("Double-sided: the outline is cut from the top, out of the blank, before the board is turned "
+                   "over into the frame.",
+                   "Doppelseitig: Die Kontur wird von oben aus dem Rohling gefräst, bevor die Platine gewendet in "
+                   "den Rahmen kommt."))
 
     return inputs, chosen, {"npth": npth_inputs, "mask": mask_inputs}
 
@@ -377,128 +385,178 @@ def _job_name(path: str) -> str:
     return stem.rsplit("_", 1)[-1]
 
 
+HOLE_JOBS = ("drill", "milldrill", "npth_drill", "npth_milldrill")
+
+
 def frame_steps(files: List[str], inputs: Inputs, flip_axis: str,
                 pocket_settings: Optional[PocketSettings] = None) -> List[str]:
-    """Operator instructions for the flip frame, in machining order.
+    """Operator instructions for double-sided machining, in machining order.
 
-    The outline is cut first, out of a larger blank, before the board goes
-    into the frame. Then copper and holes. The solder mask is applied afterwards; the board
-    goes back into the frame with the bottom up (as it came off the machine),
-    the bottom openings are milled, the board is turned and the top openings
-    follow.
+    With an outline, the top side, the holes and the outline are milled from
+    the top on a blank larger than the board. The cut-out board is then
+    turned over into a frame of its size or into a pocket milled into the
+    spoilboard - X0/Y0 may be set anew for it, at the lower-left corner of
+    the frame or pocket - and the bottom side is milled. Without an outline
+    (a blank of the final size) the blank goes into the frame or pocket
+    first.
 
-    With a pocket in the spoilboard instead of a frame, the pocket is milled
-    after the outline (with Z0 on the spoilboard, X0/Y0 kept) and the board is
-    pushed into its lower-left corner every time it goes in."""
+    The solder mask comes last: after it is applied and cured the board goes
+    back in with the side up that came off the machine, those openings are
+    milled, the board is turned over and the other side follows. When there
+    are solder mask openings, the holes are drilled at the very end, after
+    the mask, top side up."""
     by_job = {_job_name(path): os.path.basename(path) for path in files}
     box = inputs.board_box
     size = "{:.2f} x {:.2f} mm".format(box.width, box.height) if box else "?"
     flip = (tr("left/right (about the vertical centre line)", "links/rechts (um die senkrechte Mittelachse)")
             if flip_axis == "leftright" else
             tr("top/bottom (about the horizontal centre line)", "oben/unten (um die waagerechte Mittelachse)"))
-    lines = [tr("Flip frame - order of work:", "Wenderahmen - Ablauf:")]
-    n = 1
+    side_up = {"front": tr("top side up", "Oberseite oben"), "back": tr("bottom side up", "Unterseite oben")}
     in_pocket = "pocket" in by_job
-    if in_pocket:
-        p = pocket_settings or PocketSettings()
-        pocket_size = ("{:.2f} x {:.2f} mm".format(box.width + p.clearance, box.height + p.clearance)
-                       if box else "?")
-        pocket_label = tr("mill the pocket into the spoilboard, {}, {} mm deep",
-                          "Tasche in die Opferplatte fräsen, {}, {} mm tief").format(pocket_size, fmt(abs(p.zcut)))
-        if "outline" in by_job:
-            lines.append("  {}. {}  ({})".format(n, by_job["outline"], tr(
-                "cut the outline, top side up - before the pocket; keep X0/Y0 from now on",
-                "Kontur ausfräsen, Oberseite oben - vor der Tasche; X0/Y0 ab jetzt nicht mehr verändern")))
-            n += 1
-            lines.append("  {}. {}".format(n, tr(
-                "Take off the board and the rest of the blank. Set Z0 on the surface of the spoilboard, keep X0/Y0.",
-                "Platine und Rohlingsrest abnehmen. Z0 auf die Oberfläche der Opferplatte setzen, X0/Y0 bleibt.")))
-            n += 1
-            lines.append("  {}. {}  ({})".format(n, by_job["pocket"], pocket_label))
-            n += 1
-            lines.append("  {}. {}".format(n, tr(
-                "Put the board ({}) into the pocket, top side up, pushed into the lower-left corner (X0/Y0). "
-                "Set Z0 on the copper.",
-                "Platine ({}) in die Tasche legen, Oberseite oben, in die linke untere Ecke (X0/Y0) schieben. "
-                "Z0 auf das Kupfer setzen.").format(size)))
-        else:
-            lines.append("  {}. {}  ({})".format(n, by_job["pocket"], pocket_label + tr(
-                " - Z0 on the surface of the spoilboard, X0/Y0 = lower-left corner of the pocket",
-                " - Z0 auf der Oberfläche der Opferplatte, X0/Y0 = linke untere Ecke der Tasche")))
-            n += 1
-            lines.append("  {}. {}".format(n, tr(
-                "Put the blank ({}) into the pocket, top side up, pushed into the lower-left corner (X0/Y0). "
-                "Set Z0 on the copper.",
-                "Rohling ({}) in die Tasche legen, Oberseite oben, in die linke untere Ecke (X0/Y0) schieben. "
-                "Z0 auf das Kupfer setzen.").format(size)))
-        n += 1
-    elif "outline" in by_job:
-        # cut the board out of the blank first, then it goes into the frame
-        lines.append("  {}. {}  ({})".format(n, by_job["outline"], tr(
-            "cut the outline, top side up - before the flip frame",
-            "Kontur ausfräsen, Oberseite oben - vor dem Wenderahmen")))
-        n += 1
-        lines.append("  {}. {}".format(n, tr(
-            "Put the board ({}) into the frame, top side up; origin X0/Y0 = lower-left corner of the frame.",
-            "Platine ({}) in den Rahmen legen, Oberseite oben; Nullpunkt X0/Y0 = linke untere Rahmenecke.").format(size)))
-        n += 1
-    else:
-        lines.append(tr("  Blank {} in the frame, origin X0/Y0 = lower-left corner of the frame.",
-                        "  Rohling {} in den Rahmen, Nullpunkt X0/Y0 = linke untere Rahmenecke.").format(size))
-    first = [j for j in ("front", "drill", "milldrill", "npth_drill", "npth_milldrill") if j in by_job]
+    masks = [job for job in ("mask_front", "mask_back") if job in by_job]
+    holes = [job for job in HOLE_JOBS if job in by_job]
+    holes_last = bool(masks)  # no lacquer in the holes: drill after the solder mask
     split = "npth_drill" in by_job or "npth_milldrill" in by_job
-    for job in first:
-        label = {"front": tr("top side", "Oberseite"),
-                 "drill": tr("drill PTH", "bohren PTH") if split else tr("drill", "bohren"),
-                 "milldrill": tr("mill holes PTH", "Löcher fräsen PTH") if split else tr("mill holes", "Löcher fräsen"),
-                 "npth_drill": tr("drill NPTH", "bohren NPTH"),
-                 "npth_milldrill": tr("mill holes NPTH", "Löcher fräsen NPTH")}[job]
-        lines.append("  {}. {}  ({})".format(n, by_job[job], label))
-        n += 1
-    if in_pocket:
-        turn = tr("Turn the board over {} and push it into the lower-left corner again - keep the origin.",
-                  "Platine {} wenden und wieder in die linke untere Ecke schieben - Nullpunkt bleibt.").format(flip)
+    hole_labels = {"drill": tr("drill PTH", "bohren PTH") if split else tr("drill", "bohren"),
+                   "milldrill": tr("mill holes PTH", "Löcher fräsen PTH") if split else tr("mill holes", "Löcher fräsen"),
+                   "npth_drill": tr("drill NPTH", "bohren NPTH"),
+                   "npth_milldrill": tr("mill holes NPTH", "Löcher fräsen NPTH")}
+
+    lines = [tr("Double-sided - order of work:", "Doppelseitig - Ablauf:")]
+    steps: List[str] = []
+    state = {"up": "front", "held": False}  # side facing up; board in the frame or pocket
+
+    def run(job: str, label: str) -> None:
+        steps.append("{}  ({})".format(by_job[job], label))
+
+    def drill_holes(after_mask: bool) -> None:
+        for i, job in enumerate(holes):
+            label = hole_labels[job]
+            if after_mask and i == 0:
+                label += tr(" - after the solder mask", " - nach dem Lötstopp")
+            run(job, label)
+
+    def turn() -> None:
+        if in_pocket:
+            steps.append(tr("Turn the board over {} and push it into the lower-left corner again - keep the origin.",
+                            "Platine {} wenden und wieder in die linke untere Ecke schieben - Nullpunkt bleibt.")
+                         .format(flip))
+        else:
+            steps.append(tr("Turn the board over {} - keep the origin.",
+                            "Platine {} wenden - Nullpunkt bleibt.").format(flip))
+        state["up"] = "back" if state["up"] == "front" else "front"
+
+    def put_in(side: str, prefix: str = "") -> None:
+        """Put the cut-out board into the frame or pocket, ``side`` up."""
+        if in_pocket and side == "back":
+            text = tr("turn the board over {} and put it into the pocket, bottom side up, pushed into the "
+                      "lower-left corner.",
+                      "Platine {} wenden und in die Tasche legen, Unterseite oben, in die linke untere Ecke "
+                      "schieben.").format(flip)
+        elif in_pocket:
+            text = tr("put the board into the pocket, top side up, pushed into the lower-left corner.",
+                      "Platine in die Tasche legen, Oberseite oben, in die linke untere Ecke schieben.")
+        elif side == "back":
+            text = tr("turn the board over {} and put it into the frame, bottom side up.",
+                      "Platine {} wenden und in den Rahmen legen, Unterseite oben.").format(flip)
+        else:
+            text = tr("put the board into the frame, top side up.", "Platine in den Rahmen legen, Oberseite oben.")
+        steps.append(prefix + text if prefix else text[0].upper() + text[1:])
+        state.update(up=side, held=True)
+
+    if "outline" in by_job:
+        lines.append(tr("  Blank larger than the board ({}) on the machine, top side up; X0/Y0 = lower-left corner "
+                        "of the board, Z0 on the copper.",
+                        "  Rohling, größer als die Platine ({}), auf der Maschine, Oberseite oben; X0/Y0 = linke "
+                        "untere Ecke der Platine, Z0 auf dem Kupfer.").format(size))
+        if "front" in by_job:
+            run("front", tr("top side", "Oberseite"))
+        if not holes_last:
+            drill_holes(after_mask=False)
+        run("outline", tr("cut the outline, top side up", "Kontur ausfräsen, Oberseite oben"))
+        if in_pocket:
+            p = pocket_settings or PocketSettings()
+            pocket_size = ("{:.2f} x {:.2f} mm".format(box.width + p.clearance, box.height + p.clearance)
+                           if box else "?")
+            steps.append(tr(
+                "Take off the board and the rest of the blank. Set Z0 on the surface of the spoilboard. X0/Y0 may "
+                "be set anew, at the lower-left corner of the pocket (e.g. beside the groove of the outline).",
+                "Platine und Rohlingsrest abnehmen. Z0 auf die Oberfläche der Opferplatte setzen. X0/Y0 darf neu "
+                "gesetzt werden, auf die linke untere Ecke der Tasche (z. B. neben der Nut der Kontur)."))
+            run("pocket", tr("mill the pocket into the spoilboard, {}, {} mm deep",
+                             "Tasche in die Opferplatte fräsen, {}, {} mm tief").format(pocket_size, fmt(abs(p.zcut))))
+        elif "back" in by_job or masks or (holes and holes_last):
+            steps.append(tr("Take off the board and the rest of the blank. From now on X0/Y0 = lower-left corner "
+                            "of the frame.",
+                            "Platine und Rohlingsrest abnehmen. Ab jetzt X0/Y0 = linke untere Rahmenecke."))
+        if "back" in by_job:
+            put_in("back")
+            steps[-1] += " " + tr("Set Z0 on the copper.", "Z0 auf das Kupfer setzen.")
     else:
-        turn = tr("Turn the board over {} - keep the origin.", "Platine {} wenden - Nullpunkt bleibt.").format(flip)
+        if in_pocket:
+            p = pocket_settings or PocketSettings()
+            pocket_size = ("{:.2f} x {:.2f} mm".format(box.width + p.clearance, box.height + p.clearance)
+                           if box else "?")
+            run("pocket", tr("mill the pocket into the spoilboard, {}, {} mm deep - Z0 on the surface of the "
+                             "spoilboard, X0/Y0 = lower-left corner of the pocket",
+                             "Tasche in die Opferplatte fräsen, {}, {} mm tief - Z0 auf der Oberfläche der "
+                             "Opferplatte, X0/Y0 = linke untere Ecke der Tasche").format(pocket_size, fmt(abs(p.zcut))))
+            steps.append(tr("Put the blank ({}) into the pocket, top side up, pushed into the lower-left corner "
+                            "(X0/Y0). Set Z0 on the copper.",
+                            "Rohling ({}) in die Tasche legen, Oberseite oben, in die linke untere Ecke (X0/Y0) "
+                            "schieben. Z0 auf das Kupfer setzen.").format(size))
+        else:
+            lines.append(tr("  Blank {} in the frame, origin X0/Y0 = lower-left corner of the frame.",
+                            "  Rohling {} in den Rahmen, Nullpunkt X0/Y0 = linke untere Rahmenecke.").format(size))
+        state["held"] = True
+        if "front" in by_job:
+            run("front", tr("top side", "Oberseite"))
+        if not holes_last:
+            drill_holes(after_mask=False)
+        if "back" in by_job:
+            turn()
+
     if "back" in by_job:
-        lines.append("  {}. {}".format(n, turn))
-        n += 1
-        lines.append("  {}. {}  ({})".format(n, by_job["back"], tr("bottom side", "Unterseite")))
-        n += 1
-    if "mask_front" in by_job or "mask_back" in by_job:
-        bottom_up = "back" in by_job
-        order = ["mask_back", "mask_front"] if bottom_up else ["mask_front", "mask_back"]
+        run("back", tr("bottom side", "Unterseite"))
+
+    if masks:
+        # start with the side that came off the machine facing up
+        order = sorted(masks, key=lambda job: job != "mask_" + state["up"])
         labels = {"mask_front": tr("solder mask top", "Lötstopp Oberseite"),
                   "mask_back": tr("solder mask bottom", "Lötstopp Unterseite")}
-        present = [job for job in order if job in by_job]
-        first_up = present[0].split("_", 1)[1]
-        up = tr("bottom", "Unterseite") if first_up == "back" else tr("top", "Oberseite")
-        if in_pocket:
-            back_in = tr("Apply and cure the solder mask, put the board back into the pocket ({} up) and push it "
-                         "into the lower-left corner.",
-                         "Lötstopplack auftragen und aushärten, Platine wieder in die Tasche legen ({} oben) und in "
-                         "die linke untere Ecke schieben.").format(up)
+        first = order[0].split("_", 1)[1]
+        apply = tr("Apply and cure the solder mask, ", "Lötstopplack auftragen und aushärten, ")
+        if state["held"]:
+            if in_pocket:
+                text = tr("put the board back into the pocket ({}) and push it into the lower-left corner.",
+                          "Platine wieder in die Tasche legen ({}) und in die linke untere Ecke schieben.")
+            else:
+                text = tr("put the board back into the frame ({}).", "Platine wieder in den Rahmen ({}).")
+            steps.append(apply + text.format(side_up[first]))
+            state["up"] = first
         else:
-            back_in = tr("Apply and cure the solder mask, put the board back into the frame ({} up).",
-                         "Lötstopplack auftragen und aushärten, Platine wieder in den Rahmen ({} oben).").format(up)
-        lines.append("  {}. {}".format(n, back_in))
-        n += 1
-        for i, job in enumerate(present):
-            if i == 1:
-                lines.append("  {}. {}".format(n, turn))
-                n += 1
-            lines.append("  {}. {}  ({})".format(n, by_job[job], labels[job]))
-            n += 1
-    return lines
+            put_in(first, prefix=apply)
+        for i, job in enumerate(order):
+            if i:
+                turn()
+            run(job, labels[job])
+
+    if holes and holes_last:
+        if state["up"] != "front":
+            turn()
+        drill_holes(after_mask=True)
+
+    return lines + ["  {}. {}".format(n, text) for n, text in enumerate(steps, 1)]
 
 
 POCKET_PREVIEW_RUN = "pocket"
 
 
 def pocket_hints(req: JobRequest, inputs: Inputs, log: Log) -> None:
-    """Warn when the pocket will not hold the board well: the outline, cut
-    first, goes into the spoilboard right where the pocket's walls will be,
-    and a pocket deeper than the board leaves nothing to take hold of."""
+    """Warn when the pocket will not hold the board well: the outline goes
+    into the spoilboard, right where the pocket's walls will be if X0/Y0 is
+    kept for the pocket, and a pocket deeper than the board leaves nothing to
+    take hold of."""
     s = req.settings
     depth = -s.pocket.zcut
     thickness = board_thickness(read_board(req.board_file))
@@ -506,14 +564,14 @@ def pocket_hints(req: JobRequest, inputs: Inputs, log: Log) -> None:
     thickness = thickness or 1.6
     into_spoilboard = -s.outline.zcut - thickness
     if inputs.outline and into_spoilboard > 0 and depth - into_spoilboard < 0.5:
-        log(tr("Note: the outline is cut first and goes {} mm into the spoilboard - right where the walls of the "
-               "pocket will be. Of the {} mm deep pocket only {} mm of wall remain. Make the pocket deeper (tab "
-               "Double-sided) or cut the outline only just through the {} mm board (tab Outline, e.g. cut depth "
-               "{} mm).",
-               "Hinweis: Die Kontur wird zuerst gefräst und geht {} mm tief in die Opferplatte - genau dort, wo "
-               "die Wände der Tasche entstehen. Von der {} mm tiefen Tasche bleiben nur {} mm Wand. Die Tasche "
-               "tiefer machen (Reiter Doppelseitig) oder die Kontur nur knapp durch die {} mm dicke Platine fräsen "
-               "(Reiter Kontur, z. B. Schnitttiefe {} mm).")
+        log(tr("Note: the outline goes {} mm into the spoilboard. Milled at the same place (X0/Y0 kept), the "
+               "{} mm deep pocket keeps only {} mm of wall there. Set X0/Y0 anew for the pocket, beside the "
+               "groove, make the pocket deeper (tab Double-sided) or cut the outline only just through the {} mm "
+               "board (tab Outline, e.g. cut depth {} mm).",
+               "Hinweis: Die Kontur geht {} mm tief in die Opferplatte. An derselben Stelle gefräst (X0/Y0 "
+               "beibehalten), bleiben von der {} mm tiefen Tasche dort nur {} mm Wand. X0/Y0 für die Tasche neu "
+               "setzen, neben der Nut, die Tasche tiefer machen (Reiter Doppelseitig) oder die Kontur nur knapp "
+               "durch die {} mm dicke Platine fräsen (Reiter Kontur, z. B. Schnitttiefe {} mm).")
             .format(fmt_mm(into_spoilboard), fmt_mm(depth), fmt_mm(max(depth - into_spoilboard, 0.0)),
                     fmt_mm(thickness), fmt_mm(-(thickness + 0.2))))
     if known and depth >= thickness:
@@ -711,10 +769,10 @@ def run_job(req: JobRequest, log: Log = print) -> JobResult:
         runs.append((MASK_PROJECT, mask_settings(req.settings), extra["mask"], basename + "_mask",
                      tr("Solder mask: ", "Lötstopp: ")))
 
-    # The pocket in the spoilboard takes the flip frame's place.
+    # The pocket in the spoilboard takes the frame's place.
     s = req.settings
     box = inputs.board_box
-    with_pocket = s.general.frame_mode and s.pocket.enabled and box is not None
+    with_pocket = s.general.double_sided and s.pocket.enabled and box is not None
 
     lines = []
     for _, settings, run_inputs, _, label in runs:
@@ -774,7 +832,7 @@ def run_job(req: JobRequest, log: Log = print) -> JobResult:
     log(tr("Done. G-code files:", "Fertig. G-Code-Dateien:"))
     for path in files:
         log("  " + os.path.basename(path))
-    if req.settings.general.frame_mode:
+    if req.settings.general.double_sided:
         steps = frame_steps(files, inputs, req.settings.general.flip_axis, req.settings.pocket)
         log("")
         for line in steps:

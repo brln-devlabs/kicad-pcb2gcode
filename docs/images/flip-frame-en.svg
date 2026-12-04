@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="350" viewBox="0 0 820 350" font-family="Noto Sans, DejaVu Sans, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="380" viewBox="0 0 820 380" font-family="Noto Sans, DejaVu Sans, Helvetica, Arial, sans-serif">
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#0969da"/></marker></defs>
-<rect width="820" height="350" fill="#ffffff"/>
-<rect x="20" y="50" width="240" height="190" rx="4" fill="#d9d4cc" stroke="#8a8378" stroke-width="2"/>
-<rect x="40" y="70" width="200" height="150" fill="#2f6b3a" stroke="#1d3d22" stroke-width="1.5"/>
+<rect width="820" height="380" fill="#ffffff"/>
+<rect x="20" y="50" width="240" height="190" fill="#3f7a4a" stroke="#1d3d22" stroke-width="1.5"/>
+<rect x="40" y="70" width="200" height="150" fill="#2f6b3a" stroke="#f4f1ea" stroke-width="2" stroke-dasharray="7 4"/>
 <line x1="70" y1="110" x2="150" y2="110" stroke="#c87533" stroke-width="7" stroke-linecap="round"/>
 <line x1="150" y1="110" x2="190" y2="150" stroke="#c87533" stroke-width="7" stroke-linecap="round"/>
 <line x1="80" y1="180" x2="200" y2="180" stroke="#c87533" stroke-width="7" stroke-linecap="round"/>
@@ -17,7 +17,7 @@
 <line x1="40" y1="220" x2="40" y2="192" stroke="#d1242f" stroke-width="2"/>
 <circle cx="40" cy="220" r="4" fill="#d1242f"/>
 <text x="38" y="254" font-size="12" fill="#d1242f" font-weight="bold">X0/Y0</text>
-<text x="140.0" y="36" text-anchor="middle" font-size="15" font-weight="bold" fill="#24292f">1  Top side + drilling</text>
+<text x="140.0" y="36" text-anchor="middle" font-size="15" font-weight="bold" fill="#24292f">1  Top side, outline</text>
 <rect x="560" y="50" width="240" height="190" rx="4" fill="#d9d4cc" stroke="#8a8378" stroke-width="2"/>
 <rect x="580" y="70" width="200" height="150" fill="#24552d" stroke="#1d3d22" stroke-width="1.5"/>
 <line x1="750" y1="110" x2="740" y2="180" stroke="#b06a2c" stroke-width="7" stroke-linecap="round"/>
@@ -34,12 +34,15 @@
 <circle cx="580" cy="220" r="4" fill="#d1242f"/>
 <text x="578" y="254" font-size="12" fill="#d1242f" font-weight="bold">X0/Y0</text>
 <text x="680.0" y="36" text-anchor="middle" font-size="15" font-weight="bold" fill="#24292f">3  Bottom side</text>
-<line x1="140.0" y1="52" x2="140.0" y2="238" stroke="#0969da" stroke-width="1.5" stroke-dasharray="6 4"/>
-<text x="145.0" y="64" font-size="11" fill="#0969da">centre line</text>
+<line x1="140.0" y1="52" x2="140.0" y2="238" stroke="#8cc4ff" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="145.0" y="64" font-size="11" fill="#8cc4ff">centre line</text>
 <path d="M 340.0 155 C 380.0 90, 440.0 90, 480.0 155" fill="none" stroke="#0969da" stroke-width="3" marker-end="url(#arrow)"/>
 <text x="410.0" y="70" text-anchor="middle" font-size="15" font-weight="bold" fill="#24292f">2  Turn over left/right</text>
-<text x="410.0" y="190" text-anchor="middle" font-size="12" fill="#57606a">origin stays</text>
-<text x="140.0" y="282" text-anchor="middle" font-size="12" fill="#57606a" font-family="DejaVu Sans Mono, monospace">board_front.ngc, board_drill.ngc</text>
+<text x="410.0" y="190" text-anchor="middle" font-size="12" fill="#57606a">into the frame or pocket</text>
+<text x="410.0" y="208" text-anchor="middle" font-size="12" fill="#57606a">X0/Y0 may be set anew</text>
+<text x="140.0" y="282" text-anchor="middle" font-size="12" fill="#57606a" font-family="DejaVu Sans Mono, monospace">board_front.ngc, board_outline.ngc</text>
 <text x="680.0" y="282" text-anchor="middle" font-size="12" fill="#57606a" font-family="DejaVu Sans Mono, monospace">board_back.ngc</text>
-<text x="680.0" y="302" text-anchor="middle" font-size="11" fill="#57606a">frame = board size</text>
+<text x="140.0" y="302" text-anchor="middle" font-size="11" fill="#57606a">blank, larger than the board</text>
+<text x="680.0" y="302" text-anchor="middle" font-size="11" fill="#57606a">frame or pocket = board size</text>
+<text x="410.0" y="336" text-anchor="middle" font-size="12" fill="#24292f">Holes: before the outline - with solder mask milling, last of all</text>
 </svg>

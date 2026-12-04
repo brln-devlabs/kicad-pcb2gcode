@@ -87,8 +87,8 @@ def test_both_sides_cover_the_same_rectangle():
 
 
 def test_a_hole_drilled_from_the_top_meets_the_bottom_copper():
-    # In the flip frame holes are drilled before turning over. After turning,
-    # the hole sits where the bottom-side G-code expects its pad.
+    # Double-sided machining drills the holes from the top. After turning
+    # over, the hole sits where the bottom-side G-code expects its pad.
     o = opts_for(Settings())
     x, y = 112.5, -61.25
     hx, hy = pcb2gcode_drill(x, y, False, o)  # position on the top
@@ -106,11 +106,11 @@ def test_zero_start_off_leaves_coordinates_alone():
     assert placement_options(s, BOX) == []
 
 
-def test_frame_mode_forces_corner_origin_and_top_drilling():
+def test_double_sided_forces_corner_origin_and_top_drilling():
     s = Settings()
-    s.general.frame_mode = True
-    s.general.zero_start = False  # ignored in the frame
-    s.drill.drill_side = "back"  # ignored in the frame
+    s.general.double_sided = True
+    s.general.zero_start = False  # ignored for double-sided machining
+    s.drill.drill_side = "back"  # ignored for double-sided machining
     opts = dict(build_options(s, Inputs(front="f", back="b", drill="d", board_box=BOX), "x"))
     assert opts["x-offset"] == "-100"
     assert opts["y-offset"] == "80"
@@ -119,8 +119,8 @@ def test_frame_mode_forces_corner_origin_and_top_drilling():
     assert "zero-start" not in opts
 
 
-def test_frame_mode_needs_an_outline():
+def test_double_sided_needs_an_outline():
     s = Settings()
-    s.general.frame_mode = True
-    assert "frame_needs_outline" in validate(s, Inputs(front="f"))
+    s.general.double_sided = True
+    assert "double_sided_needs_outline" in validate(s, Inputs(front="f"))
     assert validate(s, Inputs(front="f", board_box=BOX)) == []

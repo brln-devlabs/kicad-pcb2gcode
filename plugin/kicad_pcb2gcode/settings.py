@@ -51,11 +51,11 @@ class GeneralSettings:
     # Double-sided boards: the board is turned over about its own centre line,
     # left/right (around the vertical axis) or top/bottom.
     flip_axis: str = "leftright"
-    # Flip frame: a frame (or a pocket in the spoilboard, see PocketSettings)
-    # of exactly the outline size is on the machine and the cut-out board is
-    # turned over inside it. Holes are drilled from
-    # the top before turning, the outline is cut first.
-    frame_mode: bool = False
+    # Double-sided machining: top side, holes and outline are milled from the
+    # top on a larger blank; the cut-out board is then turned over into a
+    # frame of exactly its size or a pocket in the spoilboard (see
+    # PocketSettings) and milled on the bottom.
+    double_sided: bool = False
     zsafe: float = 5.0
     zchange: float = 10.0
     open_folder_after: bool = False
@@ -153,8 +153,9 @@ class MaskSettings:
 
 @dataclass
 class PocketSettings:
-    """A pocket of the board's size milled into the spoilboard, used as the
-    flip frame (flip frame mode only). Z0 of this file is the spoilboard."""
+    """A pocket of the board's size milled into the spoilboard that holds the
+    turned-over board (double-sided machining only). Z0 of this file is the
+    spoilboard."""
 
     enabled: bool = False
     clearance: float = 0.1  # added on the right and at the top; the board is pushed to X0/Y0
@@ -196,6 +197,9 @@ class Settings:
             section_data = data.get(section_name)
             if not isinstance(section_data, dict):
                 continue
+            if section_name == "general" and "double_sided" not in section_data and "frame_mode" in section_data:
+                # written by versions that called it "flip frame"
+                section_data = dict(section_data, double_sided=section_data["frame_mode"])
             section = getattr(self, section_name)
             for f in fields(section):
                 if f.name not in section_data:

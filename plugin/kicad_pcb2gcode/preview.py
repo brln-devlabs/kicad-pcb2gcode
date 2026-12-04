@@ -6,7 +6,7 @@ and, when a clearance could not be kept, the problem spots
 (``contentions_<layer>.svg``). The names carry no board name, so each
 pcb2gcode run would overwrite the images of the previous one. After every run
 the plugin moves them to ``<output>/preview/<run>/`` and the window lists them
-from there. The pocket in the spoilboard (flip frame) is drawn by the plugin
+from there. The pocket in the spoilboard (double-sided) is drawn by the plugin
 itself into ``preview/pocket/processed_pocket.svg``.
 """
 

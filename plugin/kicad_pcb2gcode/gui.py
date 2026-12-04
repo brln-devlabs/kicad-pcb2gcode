@@ -840,14 +840,14 @@ class Pcb2GcodeDialog(wx.Dialog):
             event.Skip()
         voronoi = self.controls[("isolation", "voronoi")][1].GetValue()
         self.controls[("isolation", "preserve_thermal_reliefs")][1].Enable(bool(voronoi))
-        # The flip frame fixes these: corner at X0/Y0, drilling from the top,
-        # outline cut first from the top.
-        frame = bool(self.controls[("general", "frame_mode")][1].GetValue())
+        # Double-sided machining fixes these: corner at X0/Y0, drilling and
+        # outline from the top.
+        double = bool(self.controls[("general", "double_sided")][1].GetValue())
         for key in (("general", "zero_start"), ("drill", "drill_side"), ("outline", "cut_side")):
-            self.controls[key][1].Enable(not frame)
-        # The pocket in the spoilboard is the flip frame's holder.
-        self.controls[("pocket", "enabled")][1].Enable(frame)
-        pocket = frame and bool(self.controls[("pocket", "enabled")][1].GetValue())
+            self.controls[key][1].Enable(not double)
+        # The pocket in the spoilboard holds the turned-over board.
+        self.controls[("pocket", "enabled")][1].Enable(double)
+        pocket = double and bool(self.controls[("pocket", "enabled")][1].GetValue())
         for (section, name), (_, ctrl) in self.controls.items():
             if section == "pocket" and name != "enabled":
                 ctrl.Enable(pocket)

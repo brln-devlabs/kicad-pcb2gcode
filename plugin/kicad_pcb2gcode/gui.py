@@ -25,7 +25,7 @@ try:  # SVG rendering arrived with wxPython 4.1 (KiCad 9/10 bundle 4.2)
 except ImportError:
     HAVE_SVG = False
 
-from . import __version__
+from . import __version__, single_instance
 from .app import BoardContext, drill_origin_tip, generate, open_folder
 from .form import PAGES, Field, Heading, Row, format_number, parse_number, label_text
 from .i18n import tr
@@ -957,6 +957,23 @@ class Pcb2GcodeDialog(wx.Dialog):
         self.set_form(Settings())
         self._log(tr("Built-in defaults loaded (not saved yet).", "Eingebaute Voreinstellungen geladen (noch nicht gespeichert)."))
 
+    def bring_to_front(self) -> None:
+        """The toolbar button was pressed again while this window is open."""
+        if not self:
+            return
+        if self.IsIconized():
+            self.Iconize(False)
+        self.Show()
+        self.Raise()
+
+        # Some window managers refuse to hand focus to another process's
+        # window; then at least make the taskbar entry ask for attention.
+        def check() -> None:
+            if self and not self.IsActive():
+                self.RequestUserAttention()
+
+        wx.CallLater(300, check)
+
     def on_close(self, event: wx.CloseEvent) -> None:
         if self.running and event.CanVeto():
             event.Veto()
@@ -977,10 +994,18 @@ class Pcb2GcodeDialog(wx.Dialog):
 
 
 def run(ctx: BoardContext, settings: Settings, cfg: AppConfig) -> int:
-    app = wx.App(False)
-    dlg = Pcb2GcodeDialog(None, ctx, settings, cfg)
-    app.SetTopWindow(dlg)
-    dlg.Raise()
-    dlg.ShowModal()
-    dlg.Destroy()
+    # A window for this board is already open (the button was pressed again):
+    # that process brings it to the front, this one opens nothing.
+    lock = single_instance.acquire(ctx.board_path)
+    if lock is None:
+        return 0
+    with lock:
+        app = wx.App(False)
+        dlg = Pcb2GcodeDialog(None, ctx, settings, cfg)
+        app.SetTopWindow(dlg)
+        lock.on_raise = lambda: wx.CallAfter(dlg.bring_to_front)
+        dlg.Raise()
+        dlg.ShowModal()
+        lock.on_raise = None
+        dlg.Destroy()
     return 0

@@ -7,7 +7,8 @@ GRBL-Fräsen.
 
 *English: [README.md](README.md)*
 
-Ein Klick auf den Toolbar-Button öffnet ein Einstellungsfenster.
+Ein Klick auf den Toolbar-Button öffnet ein Einstellungsfenster (eins pro Board:
+ein weiterer Klick holt das offene Fenster nach vorne).
 **G-Code erzeugen** dann
 
 1. exportiert Kupferlagen, `Edge.Cuts` und Bohrdatei mit `kicad-cli` – aus
@@ -358,7 +359,8 @@ python scripts/flip_frame_svg.py   # Wenderahmen-Skizze neu zeichnen
 Der Code liegt in `plugin/kicad_pcb2gcode/`: `settings` (Modell und JSON),
 `millproject` (pcb2gcode-Konfiguration), `export` (kicad-cli-Befehle),
 `job` (Ablauf), `pocket` (Tasche in der Opferplatte), `kicad_bridge` (IPC-API),
-`gui` (wxPython-Fenster), `vector` (Vorschau-Pfade, vorbereitet für schnelles Neuzeichnen).
+`gui` (wxPython-Fenster), `single_instance` (ein Fenster pro Board),
+`vector` (Vorschau-Pfade, vorbereitet für schnelles Neuzeichnen).
 
 ## Lizenz
 

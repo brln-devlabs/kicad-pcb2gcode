@@ -87,10 +87,15 @@ jobs:
           for board in ("rounded", "rect", "dense"):
               files = sorted(os.path.basename(p) for p in glob.glob(f"out/{board}/*.ngc"))
               print(board, files)
+              if [f[:3] for f in files] != ["{:02d}_".format(n) for n in range(1, len(files) + 1)]:
+                  print("  files not numbered 01_, 02_ ..."); ok = False
+              names = [f[3:] for f in files]
               for want in ("back", "drill", "outline", "mask_front", "mask_back"):
-                  if f"{board}_{want}.ngc" not in files:
+                  if f"{board}_{want}.ngc" not in names:
                       print(f"  MISSING {board}_{want}.ngc"); ok = False
-          frame = sorted(os.path.basename(p) for p in glob.glob("out/frame/*.ngc"))
+              if names.index(f"{board}_drill.ngc") < names.index(f"{board}_mask_front.ngc"):
+                  print("  holes before the solder mask"); ok = False
+          frame = [os.path.basename(p)[3:] for p in sorted(glob.glob("out/frame/*.ngc"))]
           print("frame", frame)
           if "rect_outline.ngc" not in frame or "cut-side=front" not in open("out/frame/millproject").read():
               print("  double-sided: outline missing or cut from the wrong side"); ok = False

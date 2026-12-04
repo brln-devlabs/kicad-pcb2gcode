@@ -17,9 +17,9 @@ TEXT = {
         "frame": "frame or pocket = board size",
         "origin": "X0/Y0",
         "axis": "centre line",
-        "files1": "board_front.ngc, board_outline.ngc",
+        "files1": ("01_board_front.ngc", "02_board_outline.ngc"),
         "files2": ("into the frame or pocket", "X0/Y0 may be set anew"),
-        "files3": "board_back.ngc",
+        "files3": "03_board_back.ngc (pocket: 04_)",
         "holes": "Holes: before the outline - with solder mask milling, last of all",
         "top": "top (F.Cu)",
         "bottom": "bottom (B.Cu)",
@@ -32,9 +32,9 @@ TEXT = {
         "frame": "Rahmen oder Tasche = Platinengröße",
         "origin": "X0/Y0",
         "axis": "Mittelachse",
-        "files1": "board_front.ngc, board_outline.ngc",
+        "files1": ("01_board_front.ngc", "02_board_outline.ngc"),
         "files2": ("in Rahmen oder Tasche", "X0/Y0 darf neu gesetzt werden"),
-        "files3": "board_back.ngc",
+        "files3": "03_board_back.ngc (Tasche: 04_)",
         "holes": "Bohren: vor der Kontur - mit Lötstopp-Fräsen ganz am Ende",
         "top": "Oberseite (F.Cu)",
         "bottom": "Unterseite (B.Cu)",
@@ -97,7 +97,7 @@ def panel(x: float, y: float, flipped: bool, t: dict, label: str) -> str:
 
 def svg(lang: str) -> str:
     t = TEXT[lang]
-    width, height = 820, 380
+    width, height = 820, 390
     left_x, right_x, top_y = 20, 560, 50
     mid = (left_x + FRAME_W + 40 + right_x) / 2
     body = [
@@ -120,15 +120,17 @@ def svg(lang: str) -> str:
             mid, top_y + 158, t["files2"][1]),
         # file names under the panels
         '<text x="{}" y="{}" text-anchor="middle" font-size="12" fill="#57606a" font-family="DejaVu Sans Mono, monospace">{}</text>'.format(
-            left_x + (FRAME_W + 40) / 2, top_y + FRAME_H + 82, t["files1"]),
+            left_x + (FRAME_W + 40) / 2, top_y + FRAME_H + 82, t["files1"][0]),
+        '<text x="{}" y="{}" text-anchor="middle" font-size="12" fill="#57606a" font-family="DejaVu Sans Mono, monospace">{}</text>'.format(
+            left_x + (FRAME_W + 40) / 2, top_y + FRAME_H + 98, t["files1"][1]),
         '<text x="{}" y="{}" text-anchor="middle" font-size="12" fill="#57606a" font-family="DejaVu Sans Mono, monospace">{}</text>'.format(
             right_x + (FRAME_W + 40) / 2, top_y + FRAME_H + 82, t["files3"]),
         '<text x="{}" y="{}" text-anchor="middle" font-size="11" fill="#57606a">{}</text>'.format(
-            left_x + (FRAME_W + 40) / 2, top_y + FRAME_H + 102, t["blank"]),
+            left_x + (FRAME_W + 40) / 2, top_y + FRAME_H + 118, t["blank"]),
         '<text x="{}" y="{}" text-anchor="middle" font-size="11" fill="#57606a">{}</text>'.format(
-            right_x + (FRAME_W + 40) / 2, top_y + FRAME_H + 102, t["frame"]),
+            right_x + (FRAME_W + 40) / 2, top_y + FRAME_H + 118, t["frame"]),
         '<text x="{}" y="{}" text-anchor="middle" font-size="12" fill="#24292f">{}</text>'.format(
-            width / 2, top_y + FRAME_H + 136, t["holes"]),
+            width / 2, top_y + FRAME_H + 150, t["holes"]),
     ]
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" '

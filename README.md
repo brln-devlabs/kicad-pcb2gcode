@@ -6,7 +6,8 @@ milling, drilling and board outline, with defaults for GRBL machines.
 
 *Deutsche Anleitung: [README.de.md](README.de.md)*
 
-One click on the toolbar button opens a settings window. **Generate G-code**
+One click on the toolbar button opens a settings window (one per board: pressing
+the button again brings the open window to the front). **Generate G-code**
 then
 
 1. exports the copper layers, `Edge.Cuts` and the drill file with `kicad-cli`
@@ -340,7 +341,8 @@ python scripts/flip_frame_svg.py   # redraw the flip-frame sketch
 The code lives in `plugin/kicad_pcb2gcode/`: `settings` (model and JSON),
 `millproject` (pcb2gcode configuration), `export` (kicad-cli commands),
 `job` (pipeline), `pocket` (pocket in the spoilboard), `kicad_bridge` (IPC API),
-`gui` (wxPython window), `vector` (preview paths prepared for fast redrawing).
+`gui` (wxPython window), `single_instance` (one window per board),
+`vector` (preview paths prepared for fast redrawing).
 
 ## License
 
